@@ -143,7 +143,21 @@ reg  [9:0] sub = 0;                  // 0..STEP within a 12 us step
 reg  [3:0] step = 0;                 // 0..7 toggling, 8 = idle until the slot ends
 reg  [5:0] cur;
 reg  [5:0] ext;
-reg        six;
+reg        six, mdp;
+// (NEXT7800 0.7) a slot whose Mega Drive read fails (the pad not seen as one,
+// or its 6-button step missed) keeps that port's last extras, for up to two
+// slots (8 ms), so a held Start or Z doesn't drop out for a slot: the menu's
+// Start + Z toggled on every drop-out, and a dropped Z let Start through to
+// the game (Reset).  A real release still shows within 12 ms.
+reg  [1:0] miss_md_l = 0, miss_md_r = 0, miss6_l = 0, miss6_r = 0;
+wire [5:0] ext_old = sel ? ext_r : ext_l;
+wire [1:0] mmd = sel ? miss_md_r : miss_md_l;
+wire [1:0] m6  = sel ? miss6_r : miss6_l;
+// the extras this slot gives: held ones where its read failed
+wire [5:0] ext_new = (!mdp && mmd != 2'd2) ? ext_old :
+                     (!six && m6 != 2'd2)  ? {ext_old[5], ext[4:3], ext_old[2:0]} : ext;
+wire [1:0] mmd_n = mdp ? 2'd0 : (mmd == 2'd2 ? mmd : mmd + 2'd1);
+wire [1:0] m6_n  = (mdp && six) ? 2'd0 : (m6 == 2'd2 ? m6 : m6 + 2'd1);
 wire       mid  = (sub == MID);
 always @(posedge clk) begin
 	if (!md_en) begin
@@ -155,6 +169,7 @@ always @(posedge clk) begin
 			else     joy_l <= ~{p9, p6, p1, p2, p3, p4};
 		end
 		if (cnt == 5'd31) sel <= ~sel;
+		ext_l <= 0; ext_r <= 0;
 	end
 	else begin
 		t   <= (t == SLOT) ? 17'd0 : t + 17'd1;
@@ -163,13 +178,14 @@ always @(posedge clk) begin
 		else if (sub == STEP && step != 4'd8) step <= step + 4'd1;
 		if (t == SLOT) begin
 			sel <= ~sel;
-			if (sel) begin joy_r <= cur; ext_r <= ext; end
-			else     begin joy_l <= cur; ext_l <= ext; end
+			if (sel) begin joy_r <= cur; ext_r <= ext_new; miss_md_r <= mmd_n; miss6_r <= m6_n; end
+			else     begin joy_l <= cur; ext_l <= ext_new; miss_md_l <= mmd_n; miss6_l <= m6_n; end
 		end
 		p7 <= (step < 4'd8) ? ~step[0] : 1'b1;
 		if (mid) case (step)
-			4'd0: begin cur <= ~{p9, p6, p1, p2, p3, p4}; ext <= 0; six <= 0; end
+			4'd0: begin cur <= ~{p9, p6, p1, p2, p3, p4}; ext <= 0; six <= 0; mdp <= 0; end
 			4'd1: if (!p3 && !p4) begin                 // a Mega Drive pad: A and Start
+			          mdp    <= 1;
 			          ext[3] <= ~p6;                      // A
 			          ext[4] <= ~p9;                      // Start
 			      end

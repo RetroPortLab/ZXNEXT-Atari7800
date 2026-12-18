@@ -57,7 +57,7 @@ To give a job a different button, open **Controls**, choose the job, press Enter
 | F5 | Right difficulty |
 | F6 | Pause and unpause the game |
 
-**Opening the menu:** press F12, the Next's Drive button, Extend + Enter, or Start + Z on a pad.
+**Opening the menu:** press F12, the Next's Drive button, Extend + Enter, or Start + Z on a 6-button Mega Drive pad (hold both a moment; let go before pressing them again to close it).
 
 **Other Next buttons:**
 - NMI is Pause.
@@ -84,6 +84,7 @@ To give a job a different button, open **Controls**, choose the job, press Enter
   - Mega Drive pads.
   - Which port is player 1.
   - The buttons' jobs.
+  - A line at the bottom shows the pads' buttons as the core reads them (B C Z Y X A Start Mode), to check a pad.
 - **Ports**:
   - What is plugged into each port: what the game says, joystick, paddles, light gun, trakball or SaveKey.
   - Each port's paddles A and B, swapped or not.

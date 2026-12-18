@@ -13,7 +13,7 @@
 #include "input.h"
 #include "fatfs/ff.h"
 
-#define VERSION "NEXT7800 0.6"
+#define VERSION "NEXT7800 0.7"
 
 // Drives: 0: and 1: are the first FAT32 or exFAT partition of SD0 (the card the
 // Next boots from) and SD1; 2: and 3: are SD0's partitions 2 and 3.
@@ -676,6 +676,23 @@ static void draw_menu(void)
 		osd_item(1 + CI_DEFAULT, IC_RESET, "Default buttons", 0, menu_sel == CI_DEFAULT, 0);
 		osd_item(1 + CI_BACK, IC_EXIT, "Back", 0, menu_sel == CI_BACK, 0);
 		osd_rule(1 + CI_SWAP); osd_rule(1 + CI_JOB0 + 6);
+		{   // (0.7) the pads' buttons as the core reads them, live: B C Z Y X A Start Mode
+			uint32_t raw = JOY_RAW;
+			char t[32];
+			int n = 0;
+			for (int p = 0; p < 2; p++) {
+				uint32_t j = p ? (raw >> 11) & 0x3F : raw & 0x3F;
+				uint32_t e = p ? (raw >> 17) & 0x1F : (raw >> 6) & 0x1F;
+				uint32_t m = p ? (raw >> 23) & 1 : (raw >> 22) & 1;
+				uint32_t b = ((j >> 4) & 3) | (e << 2) | (m << 7);
+				t[n++] = p ? ' ' : 'P'; if (!p) { t[n++] = 'a'; t[n++] = 'd'; t[n++] = 's'; }
+				t[n++] = ' '; t[n++] = '1' + p; t[n++] = ' ';
+				for (int i = 0; i < 8; i++) t[n++] = (b >> i) & 1 ? "BCZYXASM"[i] : '.';
+			}
+			t[n] = 0;
+			osd_item(13, 0, t, 0, 0, 0);
+			osd_style(13, ST_DIM);
+		}
 		draw_footer(learning ? "Press the pad button for this" :
 		            menu_sel >= CI_JOB0 && menu_sel < CI_DEFAULT ? "Enter, press a button  \x1e none" :
 		            menu_sel >= CI_DEFAULT ? "Enter select   Esc back" : "\x1e \x1f change   Esc back", 0);
@@ -1086,6 +1103,10 @@ int main(void)
 		if (osd_visible()) {
 			joy_menu_poll();
 			learn_poll();
+			{   // (0.7) the Controls page's live pad line
+				static uint32_t jr;
+				if (menu_mode == M_CTRL && JOY_RAW != jr) { jr = JOY_RAW; draw_menu(); }
+			}
 			int k; while ((k = input_menu_key())) menu_key(k);
 			static uint32_t scroll_next;
 			if (scroll_on && osd_visible() && (int32_t)(millis() - scroll_next) >= 0) {

@@ -373,9 +373,21 @@ static void pads_poll(void)
 {
 	uint32_t raw = JOY_RAW;
 	uint8_t now[2] = { pad_buttons(raw, 0), pad_buttons(raw, 1) };
+	// Start + Z: the menu.  (0.7) Held together 30 ms, then not again until
+	// both are let go for 60 ms: a pad read that drops out for a moment
+	// opened and at once closed the menu.
+	{
+		static uint32_t t_on, t_off;
+		static uint8_t armed = 1;
+		uint32_t ms = millis();
+		int chord = (now[0] & 0x44) == 0x44 || (now[1] & 0x44) == 0x44;
+		int none  = !((now[0] | now[1]) & 0x44);
+		if (!chord) t_on = ms;
+		if (!none) t_off = ms;
+		if (!armed && ms - t_off >= 60) armed = 1;
+		if (armed && chord && ms - t_on >= 30) { hotkey_menu = 1; pads_hold = 1; armed = 0; t_off = ms; }
+	}
 	for (int p = 0; p < 2; p++) {
-		// Start + Z: the menu
-		if ((now[p] & 0x44) == 0x44 && (pads_prev[p] & 0x44) != 0x44) { hotkey_menu = 1; pads_hold = 1; }
 		uint8_t pressed = now[p] & ~pads_prev[p];
 		if (pad_learn && pressed) {
 			for (int b = 0; b < 8; b++) if ((pressed >> b) & 1) { pad_learnt = b; break; }
