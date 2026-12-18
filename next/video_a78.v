@@ -220,10 +220,8 @@ wire [33:0] dv_try = {dv_rem[31:0], dv_num[32]} - {1'b0, dv_den};
 // (centred: (240 - picture lines) / 2, or 288 at 576p; negative leaves lines
 // out at the top)
 wire [10:0] top_w  = ({1'b0, m576 ? 10'd288 : 10'd240} - {1'b0, picl_s});
-// (0.6: moved down by the menu's up-down, in console lines)
-reg  [27:0] pos_v = 0, pos_v1 = 0;
-always @(posedge clk_vid) begin pos_v1 <= pos; pos_v <= pos_v1; end
-wire [9:0] top    = top_w[10:1] + {{3{pos_v[13]}}, pos_v[13:7]};
+// (0.8: HDMI's position taken out again while HDMI's loss in 0.7 is found)
+wire [9:0] top    = top_w[10:1];
 wire [9:0] k      = m720 ? 10'd3 : 10'd2;
 
 always @(posedge clk_vid) begin
@@ -399,16 +397,10 @@ always @* begin
 	endcase
 end
 reg   [4:0] NX = 5'd5, DENX = 5'd11, SKIP = 0;
-reg  [10:0] XW = 11'd704, X0S = 11'd7;
-// (0.6: the start moved by the menu's left-right, 2 output pixels a step at
-// 480p, 3 at 720p (about one console pixel); a start left of the line's
-// first pixel begins counting in the line before, in its blanking)
-reg  signed [12:0] X0 = 13'sd8;
-wire signed [12:0] xsh = m720 ? $signed({{6{pos_v[6]}}, pos_v[6:0]}) * 13'sd3 : $signed({{5{pos_v[6]}}, pos_v[6:0], 1'b0});
-wire signed [12:0] x0n = $signed({2'b00, t_x0}) + xsh;
+reg  [10:0] X0 = 11'd8, XW = 11'd704, X0S = 11'd7;
 always @(posedge clk_vid) begin
-	NX <= t_nx; DENX <= t_den; X0 <= x0n; XW <= t_xw; SKIP <= t_skip;
-	X0S <= (x0n <= 13'sd0) ? h_len - 1'd1 + x0n[10:0] : x0n[10:0] - 1'd1;
+	NX <= t_nx; DENX <= t_den; X0 <= t_x0; XW <= t_xw; SKIP <= t_skip;
+	X0S <= (t_x0 == 11'd0) ? h_len - 1'd1 : t_x0 - 1'd1;
 end
 reg   [4:0] hx = 0;
 reg   [8:0] sx = 0;
@@ -417,8 +409,7 @@ always @(posedge clk_vid) begin
 	else if (hx + NX >= DENX) begin hx <= hx + NX - DENX; sx <= sx + 1'd1; end
 	else hx <= hx + NX;
 end
-wire signed [12:0] h_s = $signed({2'b00, h});
-wire        in_x   = (h_s >= X0) && (h_s < X0 + $signed({2'b00, XW}));
+wire        in_x   = (h >= X0) && (h < X0 + XW);
 wire  [8:0] sample = sx;
 
 reg  [17:0] pix12, pprev = 0;
