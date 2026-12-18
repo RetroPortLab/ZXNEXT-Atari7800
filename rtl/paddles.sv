@@ -5,7 +5,7 @@ module paddle_select
 (
 	input       clk,
 	input [7:0] value,
-	output      select
+	output logic select
 );
 	logic [7:0] last_value;
 	always_ff @(posedge clk) begin

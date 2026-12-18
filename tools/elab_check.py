@@ -1,6 +1,8 @@
 # NEXT7800: syntax and elaboration check of the Verilog / SystemVerilog
 # sources with slang (pip install pyslang), before a build is handed over.
 #   python3 tools/elab_check.py <top> <file list> [-DNAME ...]
+#   (top "all": every module in the files, used or not, as Vivado reads them
+#   all: 0.2's lesson, a module nothing uses failed Vivado's parse)
 # Exits 1 on an error.  The Xilinx primitives (BUFG, ODDR, MMCME2_BASE ...)
 # come as empty black boxes from tools/xilinx_stubs.v (in the file list).
 # Width and unused-signal warnings, which Vivado gives too, are left out.
@@ -12,7 +14,7 @@ files = [l.strip() for l in open(flist) if l.strip() and not l.startswith('#')]
 
 d = pyslang.driver.Driver()
 d.addStandardArgs()
-args = ['slang', '--top', top, '--timescale', '1ns/1ps', '-Wnone', '-Werror=unknown-module',
+args = ['slang'] + ([] if top == 'all' else ['--top', top]) + [ '--timescale', '1ns/1ps', '-Wnone', '-Werror=unknown-module',
         '--ignore-unknown-modules=false', '--error-limit', '60', '--compat', 'all', '--allow-use-before-declare', '--single-unit'] + extra + files
 if not d.parseCommandLine(' '.join('"%s"' % a for a in args), pyslang.driver.CommandLineOptions()):
     sys.exit(2)

@@ -4,6 +4,8 @@ The Atari 7800 ProSystem, and the Atari 2600 inside it, for the ZX Spectrum Next
 
 ## What's new
 
+**v0.2**: builds again (a fix to the first build).
+
 **v0.1**: the first build.
 - Plays Atari 7800 games (.a78) and Atari 2600 games (.a26, .bin).
 - 7800 extras: POKEY sound, the YM2151, the XM and the High Score Cartridge, which saves your scores to the SD card.
