@@ -92,6 +92,7 @@ assign flash_d_io   = 4'bzzzz;
 // ------------------------------------------------------------------ clocks
 wire  [7:0] misc;
 wire [15:0] video_cfg;
+wire [31:0] pos_cfg;
 wire clk_sys, clk_mem, clk_pix, clk_ph, clk_vid, clk_vid5, locked, locked_sys;
 wire sel26, vid_blank;
 // HDMI 720p (video_cfg[14]), but not in 15 kHz RGB mode (misc[1]): the menu
@@ -199,7 +200,8 @@ a7800next_core core
 	.pcm_r       (pcm_r),
 	.pcm_ce      (pcm_ce),
 	.misc        (misc),
-	.video_cfg   (video_cfg)
+	.video_cfg   (video_cfg),
+	.pos_cfg     (pos_cfg)
 );
 
 // ------------------------------------------------------------------ video: 480p/720p for HDMI and VGA
@@ -230,6 +232,7 @@ video_a78 video
 	.narrow   (1'b0),
 	.blend    (video_cfg[6]),
 	.border   (1'b0),
+	.pos      (pos_cfg[27:0]),
 	.pal576   (video_cfg[8]),
 	.io_osd   (io_osd),
 	.io_strobe(io_strobe),

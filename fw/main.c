@@ -13,7 +13,7 @@
 #include "input.h"
 #include "fatfs/ff.h"
 
-#define VERSION "NEXT7800 0.5"
+#define VERSION "NEXT7800 0.6"
 
 // Drives: 0: and 1: are the first FAT32 or exFAT partition of SD0 (the card the
 // Next boots from) and SD1; 2: and 3: are SD0's partitions 2 and 3.
@@ -39,6 +39,8 @@ static uint8_t bank;             // 2600 bank switching: 0 detected, else detect
 static uint8_t overscan;         // show the overscan
 static uint8_t clear_rand;       // the RAM starts random (else zero)
 static uint8_t pause_menu;       // the game stands still while the menu is open
+// the picture's position, -50..+50 each, kept as 0..100 (50: the middle)
+static uint8_t pos[4] = { 50, 50, 50, 50 };   // HDMI left-right, up-down, RGB left-right, up-down
 static uint8_t pokey2_mode;      // the second POKEY ($440): 0 as the game says, 1 always fitted
 static uint8_t pokey_irq_mode;   // POKEY / YM2151 interrupts: 0 as the game says, 1 on, 2 off
 static uint8_t pokey_mix;        // two POKEYs: 0 left and right, 1 both in the middle
@@ -80,6 +82,7 @@ static const struct { const char *key; uint8_t *v; uint8_t max; } cfg_num[] = {
 	{ "palette", &palette, 2 }, { "megadrive_pads", &mdpad, 1 }, { "swap_ports", &joyswap, 1 },
 	{ "port1", &port_ctl[0], 5 }, { "port2", &port_ctl[1], 5 }, { "paddles1_swap", &pd_swap[0], 1 }, { "paddles2_swap", &pd_swap[1], 1 },
 	{ "gun_crosshair", &gun_size, 3 }, { "overscan", &overscan, 1 }, { "clear_random", &clear_rand, 1 }, { "pause_with_menu", &pause_menu, 1 },
+	{ "hdmi_left_right", &pos[0], 100 }, { "hdmi_up_down", &pos[1], 100 }, { "rgb_left_right", &pos[2], 100 }, { "rgb_up_down", &pos[3], 100 },
 	{ "second_pokey", &pokey2_mode, 1 }, { "pokey_interrupts", &pokey_irq_mode, 2 }, { "pokeys_middle", &pokey_mix, 1 },
 	{ "job_b", &job[0], JOBS - 1 }, { "job_c", &job[1], JOBS - 1 }, { "job_z", &job[2], JOBS - 1 }, { "job_y", &job[3], JOBS - 1 },
 	{ "job_x", &job[4], JOBS - 1 }, { "job_a", &job[5], JOBS - 1 }, { "job_start", &job[6], JOBS - 1 }, { "job_mode", &job[7], JOBS - 1 },
@@ -160,6 +163,9 @@ static void set_video(void)
 	VIDEO = (scanlines & 3) | (aspect43 ? 8u : 0) | (sharp ? 0x10u : 0) | (cblend ? 0x40u : 0) |
 	        (pal576 ? 0x100u : 0) | ((uint32_t)hdmi720 << 14);
 	MISC  = (hdmi_audio ? 0 : MISC_DVI) | (vga_rgb() ? MISC_RGB15K : 0);
+	uint32_t p = 0;
+	for (int i = 0; i < 4; i++) p |= (uint32_t)((pos[i] - 50) & 0x7F) << (i * 7);
+	POS_CFG = p;
 }
 
 static void core_write(void)
@@ -530,7 +536,7 @@ enum { WI_LDIFF, WI_RDIFF, WI_BW, WI_BACK, SWITCH_ITEMS };
 enum { HI_REGION, HI_BIOS, HI_HSC, HI_POKEY2, HI_IRQ, HI_BANK, HI_BLEND, HI_PALETTE, HI_OVERSCAN, HI_CLEAR, HI_PAUSE, HI_BACK, MACH_ITEMS };
 enum { CI_MDPAD, CI_SWAP, CI_JOB0, CI_DEFAULT = CI_JOB0 + 7, CI_BACK, CTRL_ITEMS };
 enum { PI_PORT1, PI_PORT2, PI_SWAP1, PI_SWAP2, PI_GUN, PI_BACK, PORTS_ITEMS };
-enum { VI_HDMI, VI_SHAPE, VI_SHARP, VI_SCAN, VI_CBLEND, VI_576, VI_VGA, VI_BACK, VIDEO_ITEMS };
+enum { VI_HDMI, VI_SHAPE, VI_SHARP, VI_SCAN, VI_CBLEND, VI_576, VI_VGA, VI_HX, VI_HY, VI_RX, VI_RY, VI_BACK, VIDEO_ITEMS };
 enum { SI_STEREO, SI_TIA, SI_POKEYS, SI_LOWPASS, SI_AUDIO, SI_BACK, SOUND_ITEMS };
 
 static int scroll_t, scroll_on;
@@ -700,8 +706,18 @@ static void draw_menu(void)
 		osd_item(1 + VI_CBLEND, IC_VIDEO, "Composite blend", cblend ? "on" : "off", menu_sel == VI_CBLEND, 1);
 		osd_item(1 + VI_576, IC_VIDEO, "PAL games", pal576 ? "576p 50 Hz (480p)" : "as NTSC", menu_sel == VI_576, 1);
 		osd_item(1 + VI_VGA, IC_VIDEO, "VGA", vga_mode == 1 ? "31 kHz" : vga_mode == 2 ? "15 kHz RGB" : rgb ? "as Next: RGB" : "as Next: 31 kHz", menu_sel == VI_VGA, 1);
+		{
+			static const char *const pos_lbl[4] = { "HDMI left-right", "HDMI up-down", "RGB left-right", "RGB up-down" };
+			for (int i = 0; i < 4; i++) {
+				char pv[8];
+				int n = pos[i] - 50;
+				if (n) snprintf_(pv, sizeof(pv), "%c%d", n > 0 ? '+' : '-', n > 0 ? n : -n); else strlcpy_(pv, "0", sizeof(pv));
+				osd_item(1 + VI_HX + i, IC_VIDEO, pos_lbl[i], pv, menu_sel == VI_HX + i, 1);
+				if (i >= 2 && !rgb && menu_sel != VI_HX + i) osd_style(1 + VI_HX + i, ST_DIM);   // (RGB's: in use with 15 kHz)
+			}
+		}
 		osd_item(1 + VI_BACK, IC_EXIT, "Back", 0, menu_sel == VI_BACK, 0);
-		osd_rule(1 + VI_576); osd_rule(1 + VI_VGA);
+		osd_rule(1 + VI_576); osd_rule(1 + VI_VGA); osd_rule(1 + VI_RY);
 		snprintf_(v, sizeof(v), "%s   (%u lines a frame)", menu_sel == VI_BACK ? "Esc back" : "\x1e \x1f change", (unsigned)(CORE_STAT2 & 0x3FF));
 		draw_footer(v, 0);
 	}
@@ -901,6 +917,10 @@ static __attribute__((noinline)) void menu_key(int k)
 			case VI_CBLEND: cblend = !cblend; break;
 			case VI_576:    pal576 = !pal576; break;
 			case VI_VGA:    vga_mode = step3(vga_mode, k); break;
+			case VI_HX: case VI_HY: case VI_RX: case VI_RY: {   // (Enter: back to the middle)
+				uint8_t *q = &pos[menu_sel - VI_HX];
+				if (k == MK_ENTER) *q = 50; else if (k == MK_LEFT) { if (*q) (*q)--; } else if (*q < 100) (*q)++;
+				break; }
 			case VI_BACK:   if (k == MK_ENTER) { menu_mode = M_MAIN; menu_sel = MI_VIDEO; } break;
 			}
 			set_video(); cfg_save();

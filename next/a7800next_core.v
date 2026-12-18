@@ -142,7 +142,8 @@ module a7800next_core
 	output reg    pcm_ce = 0,
 
 	output  [7:0] misc,
-	output [15:0] video_cfg
+	output [15:0] video_cfg,
+	output [31:0] pos_cfg      // the picture's position (0x32)
 );
 
 assign sram_ce_n = 1'b0;
@@ -219,6 +220,7 @@ host_soc #(
 	.core_cfg4    (core_cfg4),
 	.core_cfg5    (core_cfg5),
 	.core_cfg6    (core_cfg6),
+	.core_cfg7    (pos_cfg),
 	.key          (ps2_key),
 	.blk_rd       (4'd0),
 	.blk_wr       (4'd0),

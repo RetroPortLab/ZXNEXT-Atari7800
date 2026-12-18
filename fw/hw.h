@@ -41,6 +41,7 @@
 #define CORE_CFG4   REG(0x2F)   // [22:0] the ROM's size, [26:23] port 1 controller, [30:27] port 2's
 #define CORE_CFG5   REG(0x30)   // [8:0] the mouse's paddle, and settings (C5_ below)
 #define CORE_CFG6   REG(0x31)   // the mouse's packets (MiSTer's ps2_mouse)
+#define POS_CFG     REG(0x32)   // the picture's position, 7 bits each (two's complement): HDMI x, y, RGB x, y
 
 #define BTN_DRIVE  (1u << 16)   // "Drive" / DivMMC button
 #define BTN_NMI    (1u << 17)   // NMI / Multiface button

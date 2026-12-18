@@ -95,6 +95,7 @@ To give a job a different button, open **Controls**, choose the job, press Enter
   - Composite blend, which helps games such as Tower Toppler.
   - PAL games at 576p.
   - VGA: 31 kHz or 15 kHz RGB.
+  - The picture's position, -50 to +50 each way: HDMI (and 31 kHz VGA) left-right and up-down, and 15 kHz RGB left-right and up-down. Enter puts it back in the middle.
 - **Sound**:
   - Stereo or mono.
   - The TIA's two voices left and right, or both in the middle.

@@ -43,6 +43,10 @@ module video_a78
 	input         narrow,       // H32 at H40's pixel width (as a TV shows it), not stretched
 	input         blend,        // each pixel mixed with the one before (composite-like)
 	input         border,       // the VDP shows its border: frame the picture as a TV does
+	// NEXT7800 0.6: the picture's position, -50..+50 each (two's complement):
+	// [6:0] HDMI / VGA left-right, [13:7] up-down, [20:14] 15 kHz RGB
+	// left-right, [27:21] up-down (+ right, + down)
+	input  [27:0] pos,
 
 	// OSD (clk_sys port, from the control CPU)
 	input         io_osd,
@@ -216,7 +220,10 @@ wire [33:0] dv_try = {dv_rem[31:0], dv_num[32]} - {1'b0, dv_den};
 // (centred: (240 - picture lines) / 2, or 288 at 576p; negative leaves lines
 // out at the top)
 wire [10:0] top_w  = ({1'b0, m576 ? 10'd288 : 10'd240} - {1'b0, picl_s});
-wire [9:0] top    = top_w[10:1];
+// (0.6: moved down by the menu's up-down, in console lines)
+reg  [27:0] pos_v = 0, pos_v1 = 0;
+always @(posedge clk_vid) begin pos_v1 <= pos; pos_v <= pos_v1; end
+wire [9:0] top    = top_w[10:1] + {{3{pos_v[13]}}, pos_v[13:7]};
 wire [9:0] k      = m720 ? 10'd3 : 10'd2;
 
 always @(posedge clk_vid) begin
@@ -392,10 +399,16 @@ always @* begin
 	endcase
 end
 reg   [4:0] NX = 5'd5, DENX = 5'd11, SKIP = 0;
-reg  [10:0] X0 = 11'd8, XW = 11'd704, X0S = 11'd7;
+reg  [10:0] XW = 11'd704, X0S = 11'd7;
+// (0.6: the start moved by the menu's left-right, 2 output pixels a step at
+// 480p, 3 at 720p (about one console pixel); a start left of the line's
+// first pixel begins counting in the line before, in its blanking)
+reg  signed [12:0] X0 = 13'sd8;
+wire signed [12:0] xsh = m720 ? $signed({{6{pos_v[6]}}, pos_v[6:0]}) * 13'sd3 : $signed({{5{pos_v[6]}}, pos_v[6:0], 1'b0});
+wire signed [12:0] x0n = $signed({2'b00, t_x0}) + xsh;
 always @(posedge clk_vid) begin
-	NX <= t_nx; DENX <= t_den; X0 <= t_x0; XW <= t_xw; SKIP <= t_skip;
-	X0S <= (t_x0 == 11'd0) ? h_len - 1'd1 : t_x0 - 1'd1;
+	NX <= t_nx; DENX <= t_den; X0 <= x0n; XW <= t_xw; SKIP <= t_skip;
+	X0S <= (x0n <= 13'sd0) ? h_len - 1'd1 + x0n[10:0] : x0n[10:0] - 1'd1;
 end
 reg   [4:0] hx = 0;
 reg   [8:0] sx = 0;
@@ -404,7 +417,8 @@ always @(posedge clk_vid) begin
 	else if (hx + NX >= DENX) begin hx <= hx + NX - DENX; sx <= sx + 1'd1; end
 	else hx <= hx + NX;
 end
-wire        in_x   = (h >= X0) && (h < X0 + XW);
+wire signed [12:0] h_s = $signed({2'b00, h});
+wire        in_x   = (h_s >= X0) && (h_s < X0 + $signed({2'b00, XW}));
 wire  [8:0] sample = sx;
 
 reg  [17:0] pix12, pprev = 0;
@@ -500,14 +514,62 @@ always @(posedge clk_pix) begin
 	end
 end
 
+// (0.6) the 15 kHz picture's position.  Left-right: the picture is delayed
+// 202 clocks and the syncs 202 - 4 x the setting (4 clocks a step, about a
+// console pixel), so the picture moves against the syncs either way.
+// Up-down: the vertical sync is put that many lines earlier (picture down)
+// or later (up), from the last frame's line count, at a line's sync.
+reg  [27:0] pos_p = 0, pos_p1 = 0;
+reg   [8:0] wp15 = 0;
+reg   [8:0] sdel = 9'd202;
+reg  [24:0] pbuf [0:511];
+reg   [1:0] sbuf [0:511];
+reg  [24:0] pq = 0;
+reg   [1:0] sq = 0;
+always @(posedge clk_pix) begin
+	pos_p1 <= pos; pos_p <= pos_p1;
+	sdel   <= 9'd202 - {pos_p[20], pos_p[20:14], 1'b0} - {pos_p[20], pos_p[20:14], 1'b0};
+	wp15   <= wp15 + 1'd1;
+	pbuf[wp15] <= {de15, rgb15};
+	pq <= pbuf[wp15 - 9'd202];
+	sbuf[wp15] <= {hs15, vs15};
+	sq <= sbuf[wp15 - sdel];
+end
+wire signed [7:0] voff15 = {pos_p[27], pos_p[27:21]};
+reg         hs_q = 0, vs_q = 0, vs_m = 0;
+reg   [8:0] lc15 = 0, tot15 = 9'd262, vst15 = 0;
+reg   [3:0] vlen15 = 4'd3, vcnt15 = 0, vleft15 = 0;
+always @(posedge clk_pix) begin
+	hs_q <= sq[1]; vs_q <= sq[0];
+	if (sq[0] & ~vs_q) begin                     // the console's frame starts: line 0
+		tot15 <= (lc15 > 9'd200) ? lc15 : 9'd262;
+		lc15 <= 0; vcnt15 <= 0;
+	end
+	else if (sq[1] & ~hs_q) begin
+		lc15 <= lc15 + 1'd1;
+		if (vs_q && vcnt15 != 4'd15) vcnt15 <= vcnt15 + 1'd1;
+	end
+	if (~sq[0] & vs_q) vlen15 <= (vcnt15 == 0) ? 4'd1 : vcnt15;
+	// our own vertical sync: vlen15 lines from the line vst15
+	vst15 <= voff15[7] ? {2'b00, -voff15[6:0]} : tot15 - {2'b00, voff15[6:0]};
+	if (voff15 == 0) vs_m <= sq[0];
+	else if (sq[1] & ~hs_q) begin
+		if ((sq[0] & ~vs_q ? 9'd0 : lc15 + 1'd1) == vst15) begin vs_m <= 1; vleft15 <= vlen15; end
+		else if (vs_m) begin
+			if (vleft15 <= 4'd1) vs_m <= 0;
+			vleft15 <= vleft15 - 1'd1;
+		end
+	end
+end
+
 // the menu's input: the HDMI/VGA picture, or the 15 kHz one in RGB mode
 reg  [23:0] rgb_o = 0;
 reg         de_o = 0, hs_o = 0, vs_o = 0;
 always @(posedge clk_vid) begin
-	rgb_o <= sel15 ? rgb15 : rgb1;
-	de_o  <= sel15 ? de15  : de1;
-	hs_o  <= sel15 ? hs15  : hs1;
-	vs_o  <= sel15 ? vs15  : vs1;
+	rgb_o <= sel15 ? pq[23:0] : rgb1;
+	de_o  <= sel15 ? pq[24]   : de1;
+	hs_o  <= sel15 ? hs_q     : hs1;
+	vs_o  <= sel15 ? vs_m     : vs1;
 end
 
 // ------------------------------------------------------------------ OSD
