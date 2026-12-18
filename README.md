@@ -96,7 +96,7 @@ To give an action a different button, open **Controls**, choose the action, pres
   - What is plugged into each port: what the game says, joystick, paddles, light gun, trakball or SaveKey.
   - Each port's paddles A and B, swapped or not.
   - The light gun's crosshair: small, medium, big or none.
-  - The light gun's aim, -2 to +5: if your shots land to one side of the crosshair, move it that way's opposite (higher moves the hit right). Enter puts it back to 0.
+  - The light gun's aim, -2 to +5: if your shots land left of the crosshair, raise it; if they land right of it, lower it. Enter puts it back to 0.
 - **Picture**:
   - HDMI 720p or 480p.
   - Shape (4:3 or wide) and sharp pixels, at 720p.
