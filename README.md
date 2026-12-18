@@ -28,7 +28,7 @@ Mega Drive pads are on by default. To use Atari sticks, turn **Controls > Mega D
 
 Default buttons:
 
-| Pad button | Job |
+| Pad button | Action |
 |---|---|
 | B | Fire 1 (right button on a 7800 Pro-Line) |
 | C | Fire 2 (left button) |
@@ -38,7 +38,7 @@ Default buttons:
 | Y | Left difficulty |
 | Mode | Right difficulty |
 
-To give a job a different button, open **Controls**, choose the job, press Enter, then press the pad button you want. **Default buttons** puts them all back.
+To give an action a different button, open **Controls**, choose the action, press Enter, then press the pad button you want. **Default buttons** puts them all back.
 
 **Ports:** 7800 games say in their header what they need in each port, so leaving **Ports > Port 1** and **Port 2** on *as the game says* is usually right. Change it for 2600 games, or for a game whose header is wrong:
 - **Paddles:** the d-pad turns the paddle, and Fire 1 is its button. A PS/2 mouse also turns player 1's paddle. Astroblast and Demons to Diamonds use paddle B of port 1, and Tac Scan paddle B of port 2. For those, set that port's paddles to *A, B swapped*.
@@ -46,12 +46,18 @@ To give a job a different button, open **Controls**, choose the job, press Enter
 - **Trakball:** roll the mouse; either mouse button is fire.
 - **SaveKey:** set the port the game expects it in.
 
-**Keyboard:** the cursor keys move player 1's stick. Space or Ctrl is fire 1 and Alt is fire 2. The other keys:
+**Keyboard:** both players can play on the keyboard, and every key can be changed on the menu's **Keyboard** page. The keys to start with:
 
-| Key | Job |
+| Action | Player 1 | Player 2 |
+|---|---|---|
+| Up, down, left, right | Cursor keys | W, S, A, D |
+| Fire 1 | Space | Left Ctrl |
+| Fire 2 | Left Alt | Left Shift |
+
+| Key | Action |
 |---|---|
-| Enter or F2 | Reset |
-| Tab or F1 | Select |
+| F1 | Select |
+| F2 | Reset |
 | F3 | Pause / black & white |
 | F4 | Left difficulty |
 | F5 | Right difficulty |
@@ -83,7 +89,8 @@ To give a job a different button, open **Controls**, choose the job, press Enter
 - **Controls**:
   - Mega Drive pads.
   - Which port is player 1.
-  - The buttons' jobs.
+  - The buttons' actions.
+- **Keyboard**: the keys for player 1, player 2 and the console's switches. Choose an action, press Enter, then press its key (Esc gives up, Backspace leaves it without a key). **Default keys** puts them all back.
   - A line at the bottom shows the pads' buttons as the core reads them (B C Z Y X A Start Mode), to check a pad.
 - **Ports**:
   - What is plugged into each port: what the game says, joystick, paddles, light gun, trakball or SaveKey.

@@ -1,5 +1,5 @@
 /* NEXTOric control CPU: 52 KB block RAM at 0 */
-MEMORY { RAM (rwx) : ORIGIN = 0x00000000, LENGTH = 52K }
+MEMORY { RAM (rwx) : ORIGIN = 0x00000000, LENGTH = 56K }   /* (NEXT7800 0.9: 14 block RAMs, was 13) */
 SECTIONS {
 	.text : { KEEP(*start.o(.text.start)) *(.text*) *(.rodata*) *(.srodata*) } > RAM
 	.data : { *(.data*) *(.sdata*) } > RAM

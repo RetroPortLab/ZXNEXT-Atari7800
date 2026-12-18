@@ -27,6 +27,11 @@ void input_pad_learn(int on);            // the next pad button pressed is remem
 int  input_pad_learnt(void);             // that button (0-7), or -1
 void input_learn_key(int on);            // the next key pressed (menu open) is remembered
 int  input_learnt_key(void);             // that key (0x200: none / cleared), or 0
+// (0.9) the keyboard's controls: a key (code | 0x100 for E0, 0 none) for each
+// of the KM_ jobs; the core sees them as the players' joysticks
+enum { KM_P1 = 0, KM_P2 = 6, KM_CON = 12, KM_COUNT = 17 };
+void input_keymap(const uint16_t *keys);
+void input_key_name(uint16_t k, char *out);   // a short name (up to 9 characters)
 int  input_mouse_paddle(uint32_t *v);    // the mouse's paddle position [7:0] and button [8], when it has moved
 
 #endif

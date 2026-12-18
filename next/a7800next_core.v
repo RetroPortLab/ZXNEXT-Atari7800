@@ -151,7 +151,7 @@ assign sram_ce_n = 1'b0;
 // ------------------------------------------------------------------ control CPU
 wire [55:0] keyb_matrix;
 wire  [5:0] joy_l, joy_r, ext_l, ext_r;
-wire [31:0] core_cfg, core_cfg2, core_cfg3, core_cfg4, core_cfg5, core_cfg6;
+wire [31:0] core_cfg, core_cfg2, core_cfg3, core_cfg4, core_cfg5, core_cfg6, core_cfg8;
 wire        soc_uart_tx;
 wire  [7:0] post_code;
 wire        dl_req_t;
@@ -170,7 +170,7 @@ wire soc_sd_cs_n, soc_sd_card, soc_flash;
 assign sd_cs_n  = soc_sd_cs_n |  soc_sd_card | soc_flash;
 assign sd_cs1_n = soc_sd_cs_n | ~soc_sd_card | soc_flash;
 
-localparam FW_WORDS = 13312;    // 52 KB, 13 block RAMs (fw_a.hex ... fw_m.hex)
+localparam FW_WORDS = 14336;    // 56 KB, 14 block RAMs (fw_a.hex ... fw_n.hex; 0.9: was 13)
 host_soc #(
 	.RAM_WORDS(FW_WORDS),
 	.MS_DIV   (14286),          // 14.2867 MHz: 14287 clocks a ms (0.4 % fast with a 2600 game)
@@ -221,6 +221,7 @@ host_soc #(
 	.core_cfg5    (core_cfg5),
 	.core_cfg6    (core_cfg6),
 	.core_cfg7    (pos_cfg),
+	.core_cfg8    (core_cfg8),
 	.key          (ps2_key),
 	.blk_rd       (4'd0),
 	.blk_wr       (4'd0),
@@ -326,33 +327,21 @@ function [11:0] pad_joy(input [5:0] j, input [5:0] e, input [31:0] map);
 	end
 endfunction
 
-// the keyboard (MiSTer's keys): F1 select, F2 reset, F3 pause / B&W, F4 left
-// difficulty, F5 right difficulty; and player 1's stick: the cursor keys,
-// Space or Ctrl fire 1, Alt fire 2, Return reset, Tab select
-reg  k_up = 0, k_dn = 0, k_lt = 0, k_rt = 0, k_f1 = 0, k_f2 = 0;
-reg  k_sel = 0, k_rst = 0, k_pause = 0, k_ldiff = 0, k_rdiff = 0, k_halt = 0;
+// the keyboard: the controls are the firmware's (0.9: each key chosen on the
+// menu's Keyboard page, for both players and the console's switches):
+// core_cfg8 [11:0] player 1's joystick bits, [23:12] player 2's.  F6 (pause
+// the game) stays here.
+reg  k_halt = 0;
 reg  key_t = 0;
 always @(posedge clk_sys) begin
 	key_t <= ps2_key[10];
-	if (key_t != ps2_key[10])
-		case (ps2_key[8:0])
-			9'h175: k_up    <= ps2_key[9];
-			9'h172: k_dn    <= ps2_key[9];
-			9'h16B: k_lt    <= ps2_key[9];
-			9'h174: k_rt    <= ps2_key[9];
-			9'h029, 9'h014, 9'h114: k_f1 <= ps2_key[9];
-			9'h011, 9'h111: k_f2 <= ps2_key[9];
-			9'h005, 9'h00D: k_sel <= ps2_key[9];
-			9'h006, 9'h05A, 9'h15A: k_rst <= ps2_key[9];
-			9'h004: k_pause <= ps2_key[9];
-			9'h00C: k_ldiff <= ps2_key[9];
-			9'h003: k_rdiff <= ps2_key[9];
-			9'h00B: k_halt  <= ps2_key[9];
-			default: ;
-		endcase
-	if (core_reset && !run) {k_up, k_dn, k_lt, k_rt, k_f1, k_f2, k_sel, k_rst, k_pause, k_ldiff, k_rdiff, k_halt} <= 0;
+	if (key_t != ps2_key[10] && ps2_key[8:0] == 9'h00B) k_halt <= ps2_key[9];
+	if (core_reset && !run) k_halt <= 0;
 end
-wire [11:0] kjoy = {k_rdiff, k_ldiff, 1'b0, k_rst, k_sel, k_pause, k_f2, k_f1, k_up, k_dn, k_lt, k_rt};
+reg  [23:0] cfg8 = 0;
+always @(posedge clk_sys) cfg8 <= core_cfg8[23:0];
+wire [11:0] kjoy  = cfg8[11:0];
+wire [11:0] kjoy2 = cfg8[23:12];
 
 // (Start + Z opens the menu: that pad is then held off until all its
 // buttons and directions are up, so the game doesn't see the chord.  And
@@ -377,7 +366,7 @@ wire  [5:0] ext_rg = md_en ? {ext_r[5], st_r, ext_r[3:0]} : 6'd0;
 wire [11:0] pj_l = (chord_l | (pb_l[6] & pb_l[2])) ? 12'd0 : pad_joy(joy_l, ext_lg, cfg2);
 wire [11:0] pj_r = (chord_r | (pb_r[6] & pb_r[2])) ? 12'd0 : pad_joy(joy_r, ext_rg, cfg2);
 wire [11:0] joy0 = pads_off ? 12'd0 : (joyswap ? pj_r : pj_l) | kjoy;   // player 1
-wire [11:0] joy1 = pads_off ? 12'd0 : (joyswap ? pj_l : pj_r);          // player 2
+wire [11:0] joy1 = pads_off ? 12'd0 : (joyswap ? pj_l : pj_r) | kjoy2;  // player 2
 
 // the switches that stay where they are put: the difficulties and the
 // 2600's colour / black & white, flipped by a press, set by the menu

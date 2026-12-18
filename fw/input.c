@@ -35,6 +35,15 @@ static uint8_t key_hold[512 / 4];          // 2 bits a key
 static int hold_get(uint16_t k) { return (key_hold[k >> 2] >> ((k & 3) * 2)) & 3; }
 static void hold_set(uint16_t k, int v) { uint8_t *b = &key_hold[k >> 2]; int sh = (k & 3) * 2; *b = (*b & ~(3 << sh)) | (v << sh); }
 
+// (0.9) the keyboard's controls: each job's key, and the joystick bit it sets
+// (MiSTer's: [0] right [1] left [2] down [3] up [4] fire 1 [5] fire 2 [6]
+// pause [7] select [8] reset [10] left difficulty [11] right difficulty;
+// player 2's 12 higher)
+static uint16_t kmap[KM_COUNT];
+static uint32_t kbj;
+static const uint8_t kbit[KM_COUNT] = { 3, 2, 1, 0, 4, 5,  15, 14, 13, 12, 16, 17,  7, 8, 6, 10, 11 };
+void input_keymap(const uint16_t *keys) { memcpy(kmap, keys, sizeof(kmap)); kbj = 0; KBJOY = 0; }
+
 void input_key(uint16_t k, int down)       // k: code | 0x100 for E0
 {
 	k &= 0x1FF;
@@ -42,6 +51,10 @@ void input_key(uint16_t k, int down)       // k: code | 0x100 for E0
 	if (down) { if (n < 3) hold_set(k, n + 1); if (n) return; }
 	else      { if (!n) return; hold_set(k, n - 1); if (n > 1) return; }
 	KEY = (down ? 0x200u : 0) | k;
+	uint32_t b = kbj;
+	for (int i = 0; i < KM_COUNT; i++)
+		if (kmap[i] == k) { if (down) b |= 1u << kbit[i]; else b &= ~(1u << kbit[i]); }
+	if (b != kbj) { kbj = b; KBJOY = b; }
 }
 
 void input_tap(uint16_t k)
@@ -79,6 +92,26 @@ static char key_chr(uint8_t c)
 		0x1B,0x2C,0x3C,0x2A,0x1D,0x22,0x35,0x1A,0x45,0x16,0x1E,0x26,0x25,0x2E,0x36,0x3D,0x3E,0x46 };
 	for (int i = 0; i < 36; i++) if (codes[i] == c) return i < 26 ? 'a' + i : '0' + i - 26;
 	return 0;
+}
+
+void input_key_name(uint16_t k, char *out)
+{
+	static const struct { uint16_t k; const char *n; } nm[] = {
+		{0x175,"Up"},{0x172,"Down"},{0x16B,"Left"},{0x174,"Right"},{0x029,"Space"},{0x05A,"Enter"},{0x15A,"KP Enter"},
+		{0x00D,"Tab"},{0x014,"L Ctrl"},{0x114,"R Ctrl"},{0x011,"L Alt"},{0x111,"R Alt"},{0x012,"L Shift"},{0x059,"R Shift"},
+		{0x066,"Backspace"},{0x076,"Esc"},{0x058,"Caps Lock"},{0x170,"Insert"},{0x171,"Delete"},{0x16C,"Home"},{0x169,"End"},
+		{0x17D,"Page Up"},{0x17A,"Page Down"},{0x005,"F1"},{0x006,"F2"},{0x004,"F3"},{0x00C,"F4"},{0x003,"F5"},{0x00B,"F6"},
+		{0x083,"F7"},{0x00A,"F8"},{0x001,"F9"},{0x009,"F10"},{0x078,"F11"},{0x070,"KP 0"},{0x069,"KP 1"},{0x072,"KP 2"},
+		{0x07A,"KP 3"},{0x06B,"KP 4"},{0x073,"KP 5"},{0x074,"KP 6"},{0x06C,"KP 7"},{0x075,"KP 8"},{0x07D,"KP 9"},
+		{0x041,","},{0x049,"."},{0x04A,"/"},{0x04C,";"},{0x052,"'"},{0x054,"["},{0x05B,"]"},{0x04E,"-"},{0x055,"="},
+		{0x05D,"#"},{0x061,"\\"},{0x00E,"`"},{0x11F,"L Win"},{0x127,"R Win"},{0x12F,"Menu"} };
+	if (!k) { strcpy(out, "none"); return; }
+	for (unsigned i = 0; i < sizeof(nm) / sizeof(nm[0]); i++) if (nm[i].k == k) { strcpy(out, nm[i].n); return; }
+	char c = k < 0x100 ? key_chr((uint8_t)k) : 0;
+	if (c) { out[0] = c >= 'a' ? c - 32 : c; out[1] = 0; return; }
+	static const char hx[] = "0123456789ABCDEF";
+	out[0] = 'k'; out[1] = 'e'; out[2] = 'y'; out[3] = ' ';
+	out[4] = hx[(k >> 8) & 15]; out[5] = hx[(k >> 4) & 15]; out[6] = hx[k & 15]; out[7] = 0;
 }
 
 // a key being learnt for a pad button (the Controls page): the next key

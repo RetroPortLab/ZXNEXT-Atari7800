@@ -13,7 +13,7 @@
 #include "input.h"
 #include "fatfs/ff.h"
 
-#define VERSION "NEXT7800 0.8"
+#define VERSION "NEXT7800 0.9"
 
 // Drives: 0: and 1: are the first FAT32 or exFAT partition of SD0 (the card the
 // Next boots from) and SD1; 2: and 3: are SD0's partitions 2 and 3.
@@ -41,6 +41,12 @@ static uint8_t clear_rand;       // the RAM starts random (else zero)
 static uint8_t pause_menu;       // the game stands still while the menu is open
 // the picture's position, -50..+50 each, kept as 0..100 (50: the middle)
 static uint8_t pos[4] = { 50, 50, 50, 50 };   // HDMI left-right, up-down, RGB left-right, up-down
+// (0.9) the keyboard's controls (input.h's KM_ order): player 1 up, down,
+// left, right, fire 1, fire 2; player 2's; select, reset, pause, left and
+// right difficulty
+static const uint16_t keys_default[KM_COUNT] = { 0x175, 0x172, 0x16B, 0x174, 0x029, 0x011,
+	0x01D, 0x01B, 0x01C, 0x023, 0x014, 0x012,  0x005, 0x006, 0x004, 0x00C, 0x003 };
+static uint16_t keys[KM_COUNT];
 static uint8_t pokey2_mode;      // the second POKEY ($440): 0 as the game says, 1 always fitted
 static uint8_t pokey_irq_mode;   // POKEY / YM2151 interrupts: 0 as the game says, 1 on, 2 off
 static uint8_t pokey_mix;        // two POKEYs: 0 left and right, 1 both in the middle
@@ -100,6 +106,9 @@ static void cfg_save(void)
 	snprintf_(line, sizeof(scratch), "game=%s\nhdmi_video=%s\nvga=%s\n", game, hdmi720 ? "720p" : "480p",
 	          vga_mode == 1 ? "31k" : vga_mode == 2 ? "15k" : "auto");
 	for (unsigned i = 0; i < CFG_NUMS; i++) { int l = strlen(line); snprintf_(line + l, sizeof(scratch) - l, "%s=%u\n", cfg_num[i].key, *cfg_num[i].v); }
+	{ int l = strlen(line); snprintf_(line + l, sizeof(scratch) - l, "keys="); }
+	for (int i = 0; i < KM_COUNT; i++) { int l = strlen(line); snprintf_(line + l, sizeof(scratch) - l, i ? ",%u" : "%u", keys[i]); }
+	{ int l = strlen(line); snprintf_(line + l, sizeof(scratch) - l, "\n"); }
 	f_write(&fl, line, strlen(line), &n);
 	f_close(&fl);
 }
@@ -144,6 +153,13 @@ static __attribute__((noinline)) void cfg_load(void)
 			*v++ = 0;
 			if (!strcmp(l, "game")) strlcpy_(game, v, PATH_LEN);
 			else if (!strcmp(l, "hdmi_video")) hdmi720 = !strcmp(v, "720p");
+			else if (!strcmp(l, "keys")) {
+				for (int i = 0; i < KM_COUNT && *v; i++) {
+					int x = atoi_(v); keys[i] = x < 0x200 ? x : 0;
+					while (*v && *v != ',') v++;
+					if (*v == ',') v++;
+				}
+			}
 			else if (!strcmp(l, "vga")) vga_mode = !strcmp(v, "31k") ? 1 : !strcmp(v, "15k") ? 2 : 0;
 			else for (unsigned i = 0; i < CFG_NUMS; i++) if (!strcmp(l, cfg_num[i].key)) { int x = atoi_(v); *cfg_num[i].v = x > cfg_num[i].max ? cfg_num[i].max : x; }
 		}
@@ -530,8 +546,14 @@ static void win_start(const char *name)
 }
 
 // ------------------------------------------------------------ menu
-enum { M_MAIN, M_FILES, M_SWITCH, M_MACH, M_CTRL, M_PORTS, M_VIDEO, M_SOUND };
-enum { MI_CART, MI_RESET, MI_SWITCH, MI_MACH, MI_CTRL, MI_PORTS, MI_VIDEO, MI_SOUND, MI_AUTO, MI_EXIT, MAIN_ITEMS };
+enum { M_MAIN, M_FILES, M_SWITCH, M_MACH, M_CTRL, M_PORTS, M_VIDEO, M_SOUND, M_KEYS };
+// the Keyboard page: whose keys, their jobs, Default keys, Back
+enum { KI_WHO, KI_A0, KI_DEFAULT = KI_A0 + 6, KI_BACK, KEYS_ITEMS };
+static uint8_t kwho;             // 0 player 1, 1 player 2, 2 the console
+static uint8_t klearn;           // a job waits for its key
+static int kjobs(void) { return kwho == 2 ? 5 : 6; }
+static int kidx(int a) { return kwho == 2 ? KM_CON + a : kwho * 6 + a; }
+enum { MI_CART, MI_RESET, MI_SWITCH, MI_MACH, MI_CTRL, MI_KEYS, MI_PORTS, MI_VIDEO, MI_SOUND, MI_AUTO, MI_EXIT, MAIN_ITEMS };
 enum { WI_LDIFF, WI_RDIFF, WI_BW, WI_BACK, SWITCH_ITEMS };
 enum { HI_REGION, HI_BIOS, HI_HSC, HI_POKEY2, HI_IRQ, HI_BANK, HI_BLEND, HI_PALETTE, HI_OVERSCAN, HI_CLEAR, HI_PAUSE, HI_BACK, MACH_ITEMS };
 enum { CI_MDPAD, CI_SWAP, CI_JOB0, CI_DEFAULT = CI_JOB0 + 7, CI_BACK, CTRL_ITEMS };
@@ -616,6 +638,7 @@ static void draw_menu(void)
 			case MI_SWITCH: osd_item(l, IC_MACHINE, "Console switches", 0, sel, 0); break;
 			case MI_MACH:   osd_item(l, IC_CHIPSET, "Machine", 0, sel, 0); break;
 			case MI_CTRL:   osd_item(l, IC_JOYSTICK, "Controls", 0, sel, 0); break;
+			case MI_KEYS:   osd_item(l, IC_KEYBOARD, "Keyboard", 0, sel, 0); break;
 			case MI_PORTS:  osd_item(l, IC_JOYSTICK, "Ports", 0, sel, 0); break;
 			case MI_VIDEO:  osd_item(l, IC_VIDEO, "Picture", 0, sel, 0); break;
 			case MI_SOUND:  osd_item(l, IC_AUDIO, "Sound", 0, sel, 0); break;
@@ -696,6 +719,25 @@ static void draw_menu(void)
 		draw_footer(learning ? "Press the pad button for this" :
 		            menu_sel >= CI_JOB0 && menu_sel < CI_DEFAULT ? "Enter, press a button  \x1e none" :
 		            menu_sel >= CI_DEFAULT ? "Enter select   Esc back" : "\x1e \x1f change   Esc back", 0);
+	}
+	else if (menu_mode == M_KEYS) {
+		static const char *const who_names[3] = { "player 1", "player 2", "the console" };
+		static const char *const pjob[6] = { "Up", "Down", "Left", "Right", "Fire 1", "Fire 2" };
+		static const char *const cjob[5] = { "Select", "Reset", "Pause / B&W", "Left difficulty", "Right difficulty" };
+		draw_title("Keyboard");
+		osd_item(1 + KI_WHO, IC_KEYBOARD, "Keys for", who_names[kwho], menu_sel == KI_WHO, 1);
+		for (int a = 0; a < kjobs(); a++) {
+			int sel = menu_sel == KI_A0 + a;
+			char kn[12];
+			input_key_name(keys[kidx(a)], kn);
+			osd_item(1 + KI_A0 + a, IC_KEYBOARD, kwho == 2 ? cjob[a] : pjob[a], (sel && klearn) ? "press a key" : kn, sel, 0);
+		}
+		osd_item(1 + KI_DEFAULT, IC_RESET, "Default keys", 0, menu_sel == KI_DEFAULT, 0);
+		osd_item(1 + KI_BACK, IC_EXIT, "Back", 0, menu_sel == KI_BACK, 0);
+		osd_rule(1 + KI_WHO); osd_rule(1 + KI_A0 + 5);
+		draw_footer(klearn ? "Press a key  (Esc cancel, Bksp none)" :
+		            menu_sel == KI_WHO ? "\x1e \x1f change   Esc back" :
+		            menu_sel < KI_DEFAULT ? "Enter, then press the key" : "Enter select   Esc back", 0);
 	}
 	else if (menu_mode == M_PORTS) {
 		draw_title("Ports");
@@ -786,6 +828,7 @@ static void menu_close(void)
 {
 	learning = 0;
 	input_pad_learn(0);
+	klearn = 0; input_learn_key(0);
 	osd_show(0);
 	input_pads_hold();          // (the pads kept from the game until every button is up: the press that closed the menu does nothing there)
 	core_write();
@@ -820,6 +863,7 @@ static __attribute__((noinline)) void menu_key(int k)
 			case MI_SWITCH: if (k != MK_LEFT) { menu_mode = M_SWITCH; menu_sel = 0; } break;
 			case MI_MACH:   if (k != MK_LEFT) { menu_mode = M_MACH; menu_sel = 0; } break;
 			case MI_CTRL:   if (k != MK_LEFT) { menu_mode = M_CTRL; menu_sel = 0; } break;
+			case MI_KEYS:   if (k != MK_LEFT) { menu_mode = M_KEYS; menu_sel = 0; } break;
 			case MI_PORTS:  if (k != MK_LEFT) { menu_mode = M_PORTS; menu_sel = 0; } break;
 			case MI_VIDEO:  if (k != MK_LEFT) { menu_mode = M_VIDEO; menu_sel = 0; } break;
 			case MI_SOUND:  if (k != MK_LEFT) { menu_mode = M_SOUND; menu_sel = 0; } break;
@@ -896,6 +940,22 @@ static __attribute__((noinline)) void menu_key(int k)
 			else if (menu_sel == CI_DEFAULT) { if (k == MK_ENTER) memcpy(job, job_default, sizeof(job)); }
 			else if (k == MK_ENTER) { menu_mode = M_MAIN; menu_sel = MI_CTRL; }
 			core_write(); cfg_save();
+			break;
+		}
+	}
+	else if (menu_mode == M_KEYS) {
+		if (klearn) return;                          // (the key comes by keys_poll)
+		switch (k) {
+		case MK_UP:   do menu_sel = (menu_sel + KEYS_ITEMS - 1) % KEYS_ITEMS; while (menu_sel >= KI_A0 + kjobs() && menu_sel < KI_DEFAULT); break;
+		case MK_DOWN: do menu_sel = (menu_sel + 1) % KEYS_ITEMS; while (menu_sel >= KI_A0 + kjobs() && menu_sel < KI_DEFAULT); break;
+		case MK_ESC: case MK_BACK: menu_mode = M_MAIN; menu_sel = MI_KEYS; break;
+		case MK_LEFT: case MK_RIGHT: case MK_ENTER:
+			if (menu_sel == KI_WHO) kwho = (kwho + (k == MK_LEFT ? 2 : 1)) % 3;
+			else if (menu_sel < KI_DEFAULT) { if (k == MK_ENTER) { klearn = 1; input_learn_key(1); } }
+			else if (menu_sel == KI_DEFAULT) {
+				if (k == MK_ENTER) { memcpy(keys, keys_default, sizeof(keys)); input_keymap(keys); cfg_save(); }
+			}
+			else if (k == MK_ENTER) { menu_mode = M_MAIN; menu_sel = MI_KEYS; }
 			break;
 		}
 	}
@@ -1032,6 +1092,27 @@ static void joy_menu_poll(void)
 	}
 }
 
+// the Keyboard page waits for a key: Esc gives up, Backspace leaves the job
+// without one, any other key is the job's (and no other job's)
+static void keys_poll(void)
+{
+	if (!klearn) return;
+	int k = input_learnt_key();
+	if (!k) return;
+	klearn = 0;
+	if (k != 0x076) {
+		int i = kidx(menu_sel - KI_A0);
+		if (k == 0x066 || k == 0x200) keys[i] = 0;
+		else {
+			for (int j = 0; j < KM_COUNT; j++) if (keys[j] == k) keys[j] = 0;
+			keys[i] = k;
+		}
+		input_keymap(keys);
+		cfg_save();
+	}
+	draw_menu();
+}
+
 // the Controls page waits for a pad button: it takes the job
 static void learn_poll(void)
 {
@@ -1080,7 +1161,9 @@ int main(void)
 	sd_mounted = card_ok[0] | card_ok[1];
 	pick_home_card();
 	POST = sd_mounted ? 0x02 : 0x42;
+	memcpy(keys, keys_default, sizeof(keys));
 	if (sd_mounted) { next_cfg_load(); cfg_load(); bios_load(); sk_load(); }
+	input_keymap(keys);
 	set_video();
 	core_write();
 
@@ -1103,6 +1186,7 @@ int main(void)
 		if (osd_visible()) {
 			joy_menu_poll();
 			learn_poll();
+			keys_poll();
 			{   // (0.7) the Controls page's live pad line
 				static uint32_t jr;
 				if (menu_mode == M_CTRL && JOY_RAW != jr) { jr = JOY_RAW; draw_menu(); }
