@@ -4,7 +4,7 @@ The Atari 7800 ProSystem, and the Atari 2600 inside it, for the ZX Spectrum Next
 
 ## What's new
 
-**v0.2**: builds again (a fix to the first build).
+**v0.3**: more fixes so the core builds.
 
 **v0.1**: the first build.
 - Plays Atari 7800 games (.a78) and Atari 2600 games (.a26, .bin).

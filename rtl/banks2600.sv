@@ -1097,7 +1097,8 @@ module mapper_AR
 						state_next <= AR_LOAD_HEADER;
 					end else begin
 						header_a <= 0;
-						header_array[4] <= 8'h55 - header_array.sum();
+						header_array[4] <= 8'h55 - (header_array[0] + header_array[1] + header_array[2] + header_array[3] +
+						                             header_array[4] + header_array[5] + header_array[6] + header_array[7]);   // (NEXT7800: .sum() spelt out for Vivado)
 						state_next <= AR_LOAD_BLOCK_BYTE;
 					end
 					state <= AR_FETCH;
