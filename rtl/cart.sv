@@ -24,6 +24,9 @@ module cart
 	input  logic  [7:0] cart_xm,
 	input  logic [10:0] ps2_key,
 	input  logic        pokey_irq_en,
+	input  logic        pokey2_irq_en,  // NEXT7800: the $440 POKEY's IRQ (a78 v4 header, interrupt bit 1)
+	input  logic        ym_irq_en,      // NEXT7800: the YM2151's IRQ (a78 v4 header, interrupt bit 2)
+	input  logic        pokey_mix,      // NEXT7800: two POKEYs both in the middle (else left and right)
 
 	// Souper audio command port, one event per $8007 write pair.
 	output logic        aud_cmd_valid,
@@ -80,7 +83,7 @@ logic [2:0] ram_bank;
 logic [8:0] bs_map;
 logic [1:0] bankset_count;
 logic souper_wr;
-logic pokey_irq_n, ym_irq_n;
+logic pokey_irq_n, pokey2_irq_n, ym_irq_n;
 
 logic [31:0] cart_size_bs;
 
@@ -308,7 +311,7 @@ always_ff @(posedge clk_sys) if (pclk1) begin
 end
 
 // Maybe a mapper will use it someday...
-assign IRQ_n = pokey_irq_en ? pokey_irq_n : 1'b1;
+assign IRQ_n = (pokey_irq_en ? pokey_irq_n : 1'b1) & (pokey2_irq_en ? pokey2_irq_n : 1'b1) & (ym_irq_en ? ym_irq_n : 1'b1);
 
 wire is_pokey_450 = (((cart_flags[6] || XCTRL1[4]) && address_in[15:4] == 12'h45) && cart_cs);
 wire is_pokey_440 = (((cart_flags[10] || XCTRL1[4]) && address_in[15:4] == 8'h44) && cart_cs);
@@ -585,8 +588,16 @@ always @(posedge clk_sys) begin
 	pokey2_mux <= pokey2_aud;
 end
 
-assign pokey_audio_r = (cart_flags[0] || cart_flags[6] || cart_flags[10] || cart_flags[15]) ? pokey_mux : 16'd0;
-assign pokey_audio_l = ~using_two_pokey ? pokey_audio_r : pokey2_mux;
+// NEXT7800: the two POKEYs left and right, or (pokey_mix) both in the middle.
+// A game with only the $440 POKEY has it in both speakers.
+wire pokey1_fitted = cart_flags[0] || cart_flags[6] || cart_flags[15];
+wire only_440 = cart_flags[10] && ~pokey1_fitted && ~XCTRL1[4];
+wire [16:0] pokey_both = {1'b0, pokey_mux} + {1'b0, pokey2_mux};
+assign pokey_audio_r = only_440 ? pokey2_mux :
+	~(pokey1_fitted || cart_flags[10] || XCTRL1[4]) ? 16'd0 :
+	(using_two_pokey && pokey_mix) ? pokey_both[16:1] : pokey_mux;
+assign pokey_audio_l = only_440 ? pokey2_mux :
+	~using_two_pokey ? pokey_audio_r : pokey_mix ? pokey_both[16:1] : pokey2_mux;
 
 // Minnie takes two non-overlapping phase enables. pclk0 is when the processor
 // bus is valid; the microcode advances on the clk_sys cycle after it. One
@@ -742,7 +753,7 @@ pokey_adapter return_of_pokey (
 	.CHANNEL_3_OUT        (ch3_2),
 	.AUD                  (pokey2_aud),
 
-	.IRQ_N_OUT            (),
+	.IRQ_N_OUT            (pokey2_irq_n),
 	.SIO_OUT1             (),
 	.SIO_OUT2             (),
 	.SIO_OUT3             (),

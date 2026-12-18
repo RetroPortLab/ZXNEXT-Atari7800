@@ -135,6 +135,9 @@ module Atari7800 #(
 	input  logic       use_stereo,
 	input [10:0]       ps2_key,
 	input              pokey_irq,
+	input              pokey2_irq,     // NEXT7800
+	input              ym_irq,         // NEXT7800
+	input              pokey_mix,      // NEXT7800
 	input              minnie_en,
 	input              minnie_alt,
 	input              decomb,
@@ -934,6 +937,9 @@ module Atari7800 #(
 		.external_audio (ext_audio_cart),
 		.ps2_key        (ps2_key),
 		.pokey_irq_en   (pokey_irq),
+		.pokey2_irq_en  (pokey2_irq),
+		.ym_irq_en      (ym_irq),
+		.pokey_mix      (pokey_mix),
 		.minnie_en      (minnie_en),
 		.minnie_alt     (minnie_alt)
 	);

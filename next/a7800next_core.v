@@ -41,6 +41,7 @@
 //   [22]    load the switches below (a rising edge)
 //   [23]    left difficulty A (else B)  [24] right difficulty A  [25] 2600 black & white
 //   [27:26] BIOS size: 0 4 KB, 1 16 KB, 2 32 KB
+//   [17]    two POKEYs both in the middle (else POKEY 1 right, POKEY 2 left)
 //   [28]    the High Score Cartridge's RAM is being saved: clear its flag
 //   [29]    the SaveKey's is being saved: clear its flag
 // core_cfg2 (0x2D): a job for each pad button, 4 bits each: B, C, Z, Y, X,
@@ -48,7 +49,8 @@
 //   (7800) / colour - black & white (2600), 4 select, 5 reset, 6 left
 //   difficulty, 7 right difficulty
 // core_cfg3 (0x2E): the .a78 header: [15:0] cartridge flags (bytes 53-54),
-//   [23:16] mapper (byte 64, v4), [24] XM, [25] PAL (byte 57)
+//   [23:16] mapper (byte 64, v4), [24] XM, [25] PAL (byte 57),
+//   [26] POKEY 1's IRQ, [27] POKEY 2's (the one at $440), [28] the YM2151's
 // core_cfg4 (0x2F): [22:0] the ROM's size in bytes, [26:23] port 1's
 //   controller (byte 55), [30:27] port 2's (byte 56)
 // core_cfg5 (0x30): [7:0] the mouse's paddle position, [8] the mouse's
@@ -501,7 +503,10 @@ Atari7800 main
 	.tia_mode     (tia_mode),
 	.bypass_bios  (~use_bios),
 	.cart_present (1'b1),
-	.pokey_irq    (1'b0),
+	.pokey_irq    (cfg3[26]),     // (the firmware: the a78 v4 header's interrupts, or the Sound page)
+	.pokey2_irq   (cfg3[27]),
+	.ym_irq       (cfg3[28]),
+	.pokey_mix    (cfg[17]),
 	.minnie_en    (1'b0),
 	.minnie_alt   (1'b0),
 	.hsc_en       (hsc_en),

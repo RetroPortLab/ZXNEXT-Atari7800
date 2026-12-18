@@ -61,6 +61,7 @@
 #define CC_LOWPASS(m) ((uint32_t)(m) << 13)
 #define CC_MONO       (1u << 15)
 #define CC_JOYOFF     (1u << 16)
+#define CC_POKEYMIX   (1u << 17)
 #define CC_SWLOAD     (1u << 22)
 #define CC_LDIFF_A    (1u << 23)
 #define CC_RDIFF_A    (1u << 24)
@@ -70,6 +71,10 @@
 #define CC_SKCLR      (1u << 29)
 
 // core_cfg5
+// core_cfg3 [31:26], beside the a78 header
+#define C3_IRQ_POKEY1 (1u << 26)
+#define C3_IRQ_POKEY2 (1u << 27)
+#define C3_IRQ_YM     (1u << 28)
 #define C5_OVERSCAN   (1u << 9)
 #define C5_CLEARRAND  (1u << 10)
 #define C5_SWAPA      (1u << 12)

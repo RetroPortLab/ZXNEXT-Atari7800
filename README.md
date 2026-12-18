@@ -4,6 +4,13 @@ The Atari 7800 ProSystem, and the Atari 2600 inside it, for the ZX Spectrum Next
 
 ## What's new
 
+**v0.5**:
+- Dual POKEY: games with two POKEY sound chips play both, one in each speaker (or both in the middle, from the Sound page).
+- Games with the newer (v4) .a78 header get their sound chips and interrupts from it.
+- New options:
+  - POKEY at $440: as the game says, or always on, for dual-POKEY games with an older header
+  - sound chip interrupts: automatic, on or off
+
 **v0.4**:
 - The menu opens more reliably from a pad, and a game no longer sees the button presses that open or close it.
 - Pressing Start alone still works as Reset, but Start pressed on its way to Start + Z no longer resets the game.
@@ -96,6 +103,8 @@ To give a job a different button, open **Controls**, choose the job, press Enter
   - Region: automatic, NTSC or PAL.
   - The 7800 BIOS.
   - The High Score Cartridge: automatic, on or off.
+  - POKEY at $440 (the second POKEY): automatic, or always on.
+  - Sound chip interrupts (POKEY and YM2151): automatic, on or off.
   - 2600 cartridge type: automatic (showing what was found), or one chosen by hand.
   - 2600 flicker blend.
   - The palette: warm, cool or hot.
@@ -120,6 +129,7 @@ To give a job a different button, open **Controls**, choose the job, press Enter
 - **Sound**:
   - Stereo or mono.
   - The TIA's two voices left and right, or both in the middle.
+  - Two POKEYs left and right, or both in the middle.
   - Low-pass filter.
   - HDMI audio on or off.
 - **At start**: start the last game, or open this menu.

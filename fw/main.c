@@ -13,7 +13,7 @@
 #include "input.h"
 #include "fatfs/ff.h"
 
-#define VERSION "NEXT7800 0.4"
+#define VERSION "NEXT7800 0.5"
 
 // Drives: 0: and 1: are the first FAT32 or exFAT partition of SD0 (the card the
 // Next boots from) and SD1; 2: and 3: are SD0's partitions 2 and 3.
@@ -39,6 +39,11 @@ static uint8_t bank;             // 2600 bank switching: 0 detected, else detect
 static uint8_t overscan;         // show the overscan
 static uint8_t clear_rand;       // the RAM starts random (else zero)
 static uint8_t pause_menu;       // the game stands still while the menu is open
+static uint8_t pokey2_mode;      // the second POKEY ($440): 0 as the game says, 1 always fitted
+static uint8_t pokey_irq_mode;   // POKEY / YM2151 interrupts: 0 as the game says, 1 on, 2 off
+static uint8_t pokey_mix;        // two POKEYs: 0 left and right, 1 both in the middle
+static uint32_t hdr_c3;          // core_cfg3 as the game's header has it
+static uint8_t hdr_irq;          // the v4 header's interrupts: [0] POKEY 1, [1] POKEY 2, [2] YM2151
 static uint32_t mouse_val = 128; // the mouse's paddle position and button (core_cfg5 [8:0])
 // the pad buttons' jobs, in the order B C Z Y X A Start Mode
 enum { J_NONE, J_FIRE1, J_FIRE2, J_PAUSE, J_SELECT, J_RESET, J_LDIFF, J_RDIFF, JOBS };
@@ -75,6 +80,7 @@ static const struct { const char *key; uint8_t *v; uint8_t max; } cfg_num[] = {
 	{ "palette", &palette, 2 }, { "megadrive_pads", &mdpad, 1 }, { "swap_ports", &joyswap, 1 },
 	{ "port1", &port_ctl[0], 5 }, { "port2", &port_ctl[1], 5 }, { "paddles1_swap", &pd_swap[0], 1 }, { "paddles2_swap", &pd_swap[1], 1 },
 	{ "gun_crosshair", &gun_size, 3 }, { "overscan", &overscan, 1 }, { "clear_random", &clear_rand, 1 }, { "pause_with_menu", &pause_menu, 1 },
+	{ "second_pokey", &pokey2_mode, 1 }, { "pokey_interrupts", &pokey_irq_mode, 2 }, { "pokeys_middle", &pokey_mix, 1 },
 	{ "job_b", &job[0], JOBS - 1 }, { "job_c", &job[1], JOBS - 1 }, { "job_z", &job[2], JOBS - 1 }, { "job_y", &job[3], JOBS - 1 },
 	{ "job_x", &job[4], JOBS - 1 }, { "job_a", &job[5], JOBS - 1 }, { "job_start", &job[6], JOBS - 1 }, { "job_mode", &job[7], JOBS - 1 },
 	{ "left_difficulty_a", &ldiff_a, 1 }, { "right_difficulty_a", &rdiff_a, 1 }, { "black_white", &bw, 1 },
@@ -165,6 +171,7 @@ static void core_write(void)
 	if (mdpad)       c |= CC_MDPAD;
 	if (joyswap)     c |= CC_JOYSWAP;
 	if (mono)        c |= CC_MONO;
+	if (pokey_mix)   c |= CC_POKEYMIX;
 	if (osd_visible() || input_pads_held()) c |= CC_JOYOFF;
 	if (ldiff_a)     c |= CC_LDIFF_A;
 	if (rdiff_a)     c |= CC_RDIFF_A;
@@ -177,6 +184,16 @@ static void core_write(void)
 	            (pd_swap[0] ? C5_SWAPA : 0) | (pd_swap[1] ? C5_SWAPB : 0) | C5_BANK(bank) |
 	            C5_PORTA(port_ctl[0]) | C5_PORTB(port_ctl[1]) | C5_GUN(gun_size) |
 	            (pause_menu && osd_visible() && running ? C5_PAUSE : 0);
+	// the header's sound chips, with the menu's POKEY choices
+	uint32_t c3 = hdr_c3;
+	if (!is2600) {
+		if (pokey2_mode) c3 |= 0x400;                // (a POKEY at $440)
+		uint32_t irq = pokey_irq_mode == 0 ? hdr_irq : pokey_irq_mode == 1 ? 7 : 0;
+		if (irq & 1) c3 |= C3_IRQ_POKEY1;
+		if (irq & 2) c3 |= C3_IRQ_POKEY2;
+		if (irq & 4) c3 |= C3_IRQ_YM;
+	}
+	CORE_CFG3 = c3;
 }
 
 // the switches as the menu has them, into the core (it flips them itself
@@ -361,17 +378,24 @@ static int game_start(const char *path)
 
 	// the header, as Atari7800.sv takes it
 	uint32_t c3 = 0, c4 = size & 0x7FFFFF;
-	hsc_on = 0;
+	hsc_on = 0; hdr_irq = 0;
 	if (a78) {
 		uint32_t flags = ((uint32_t)h[53] << 8) | h[54];
 		uint32_t mapper = h[0] >= 4 ? h[64] : 0;    // (a v4 header's mapper byte)
+		if (h[0] >= 4 && (h[67] & 15)) {             // a v4 header's sound chips, over the v3 bits
+			static const uint16_t pk[8] = { 0, 0x400, 0x40, 0x440, 0x8000, 0x0001, 0, 0 };
+			flags = (flags & ~(0x0001u | 0x0040u | 0x0400u | 0x8000u | 0x0800u)) | pk[h[67] & 7] | ((h[67] & 8) ? 0x800u : 0);
+		}
+		hdr_irq = h[0] >= 4 ? (h[69] & 7) : 0;      // (a v4 header's interrupts)
 		c3 = flags | (mapper << 16) | ((h[63] & 1) ? 1u << 24 : 0) | ((h[57] & 1) ? 1u << 25 : 0);
 		c4 |= ((uint32_t)(h[55] & 15) << 23) | ((uint32_t)(h[56] & 15) << 27);
 		hsc_on = hsc_mode == 1 || (hsc_mode == 0 && (h[58] || (h[63] & 1)));
-		snprintf_(cart_info, sizeof(cart_info), "7800, %u KB%s%s%s", (unsigned)(size >> 10), (flags & 0x40) || (flags & 0x400) ? ", POKEY" : "",
+		int pokeys = ((flags & 0x8041) ? 1 : 0) + ((flags & 0x400) ? 1 : 0);
+		snprintf_(cart_info, sizeof(cart_info), "7800, %u KB%s%s%s", (unsigned)(size >> 10), pokeys == 2 ? ", 2 POKEYs" : pokeys ? ", POKEY" : "",
 		          (flags & 0x800) ? ", YM2151" : "", hsc_on ? ", HSC" : "");
 	}
 	else snprintf_(cart_info, sizeof(cart_info), "2600, %u KB", (unsigned)(size >> 10));
+	hdr_c3 = c3;
 	CORE_CFG3 = c3;
 	CORE_CFG4 = c4;
 
@@ -503,11 +527,11 @@ static void win_start(const char *name)
 enum { M_MAIN, M_FILES, M_SWITCH, M_MACH, M_CTRL, M_PORTS, M_VIDEO, M_SOUND };
 enum { MI_CART, MI_RESET, MI_SWITCH, MI_MACH, MI_CTRL, MI_PORTS, MI_VIDEO, MI_SOUND, MI_AUTO, MI_EXIT, MAIN_ITEMS };
 enum { WI_LDIFF, WI_RDIFF, WI_BW, WI_BACK, SWITCH_ITEMS };
-enum { HI_REGION, HI_BIOS, HI_HSC, HI_BANK, HI_BLEND, HI_PALETTE, HI_OVERSCAN, HI_CLEAR, HI_PAUSE, HI_BACK, MACH_ITEMS };
+enum { HI_REGION, HI_BIOS, HI_HSC, HI_POKEY2, HI_IRQ, HI_BANK, HI_BLEND, HI_PALETTE, HI_OVERSCAN, HI_CLEAR, HI_PAUSE, HI_BACK, MACH_ITEMS };
 enum { CI_MDPAD, CI_SWAP, CI_JOB0, CI_DEFAULT = CI_JOB0 + 7, CI_BACK, CTRL_ITEMS };
 enum { PI_PORT1, PI_PORT2, PI_SWAP1, PI_SWAP2, PI_GUN, PI_BACK, PORTS_ITEMS };
 enum { VI_HDMI, VI_SHAPE, VI_SHARP, VI_SCAN, VI_CBLEND, VI_576, VI_VGA, VI_BACK, VIDEO_ITEMS };
-enum { SI_STEREO, SI_TIA, SI_LOWPASS, SI_AUDIO, SI_BACK, SOUND_ITEMS };
+enum { SI_STEREO, SI_TIA, SI_POKEYS, SI_LOWPASS, SI_AUDIO, SI_BACK, SOUND_ITEMS };
 
 static int scroll_t, scroll_on;
 static int learning;              // the Controls page waits for a pad button
@@ -615,6 +639,8 @@ static void draw_menu(void)
 		osd_item(1 + HI_BIOS,    IC_KICK, "7800 BIOS", !has_bios ? "(no boot0.rom)" : use_bios ? "on" : "off (skipped)", menu_sel == HI_BIOS, has_bios);
 		if (!has_bios) osd_style(1 + HI_BIOS, ST_DIM);
 		osd_item(1 + HI_HSC,     IC_RAM, "High Score Cart", hsc_names[hsc_mode], menu_sel == HI_HSC, 1);
+		osd_item(1 + HI_POKEY2,  IC_AUDIO, "POKEY at $440", pokey2_mode ? "always on" : "automatic", menu_sel == HI_POKEY2, 1);
+		osd_item(1 + HI_IRQ,     IC_CHIPSET, "Sound chip IRQs", hsc_names[pokey_irq_mode], menu_sel == HI_IRQ, 1);
 		if (bank) strlcpy_(v, bank_names[bank & 31], sizeof(v));
 		else if (running && is2600) {
 			int det = (CORE_STAT >> 8) & 63;
@@ -682,7 +708,8 @@ static void draw_menu(void)
 	else if (menu_mode == M_SOUND) {
 		draw_title("Sound");
 		osd_item(1 + SI_STEREO,  IC_AUDIO, "Sound", mono ? "mono" : "stereo", menu_sel == SI_STEREO, 1);
-		osd_item(1 + SI_TIA,     IC_AUDIO, "TIA voices", tia_stereo ? "left and right" : "both in the middle", menu_sel == SI_TIA, 1);
+		osd_item(1 + SI_TIA,     IC_AUDIO, "TIA voices", tia_stereo ? "left and right" : "in the middle", menu_sel == SI_TIA, 1);
+		osd_item(1 + SI_POKEYS,  IC_AUDIO, "Two POKEYs", pokey_mix ? "in the middle" : "left and right", menu_sel == SI_POKEYS, 1);
 		osd_item(1 + SI_LOWPASS, IC_AUDIO, "Low-pass filter", lp_names[lowpass], menu_sel == SI_LOWPASS, 1);
 		osd_item(1 + SI_AUDIO,   IC_AUDIO, "HDMI audio", hdmi_audio ? "on" : "off (DVI)", menu_sel == SI_AUDIO, 1);
 		osd_item(1 + SI_BACK,    IC_EXIT, "Back", 0, menu_sel == SI_BACK, 0);
@@ -797,6 +824,8 @@ static __attribute__((noinline)) void menu_key(int k)
 			case HI_REGION:  region = step3(region, k); restart = 1; break;
 			case HI_BIOS:    if (has_bios) { use_bios = !use_bios; restart = running && !is2600; } break;
 			case HI_HSC:     hsc_mode = step3(hsc_mode, k); restart = running && !is2600; break;
+			case HI_POKEY2:  pokey2_mode = !pokey2_mode; break;
+			case HI_IRQ:     pokey_irq_mode = step3(pokey_irq_mode, k); break;
 			case HI_BANK: {
 				int b = bank;
 				do b = (b + (k == MK_LEFT ? 31 : 1)) % 32; while (!bank_ok(b));
@@ -887,6 +916,7 @@ static __attribute__((noinline)) void menu_key(int k)
 			switch (menu_sel) {
 			case SI_STEREO:  mono = !mono; break;
 			case SI_TIA:     tia_stereo = !tia_stereo; break;
+			case SI_POKEYS:  pokey_mix = !pokey_mix; break;
 			case SI_LOWPASS: lowpass = step3(lowpass, k); break;
 			case SI_AUDIO:   hdmi_audio = !hdmi_audio; set_video(); break;
 			case SI_BACK:    if (k == MK_ENTER) { menu_mode = M_MAIN; menu_sel = MI_SOUND; } break;
