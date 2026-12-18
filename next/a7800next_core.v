@@ -487,7 +487,7 @@ Atari7800 main
 	.comp         (),
 	.comp_tog     (),
 	.comp_maria   (),
-	.show_border  (1'b1),
+	.show_border  (1'b0),          // (0.13: the 320-pixel picture only: with MARIA's border the line was 372 pixels and the video scaler, made for 320, cut the right side off)
 	.show_overscan(show_overscan),
 	.PAL          (region_select),
 	.pal_temp     (pal_temp),
