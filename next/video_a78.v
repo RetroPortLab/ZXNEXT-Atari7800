@@ -462,9 +462,63 @@ end
 // ------------------------------------------------------------------ 15 kHz RGB
 // The console's own picture, sampled in clk_pix.  In RGB mode the menu goes
 // on this signal instead (HDMI keeps the 480p picture without it).
+// (0.12) the 15 kHz picture's position, applied to the console's signals
+// before the block below (so its output, and the HDMI side, are as in 0.5:
+// 0.6 put the delay after it and HDMI went black).  Left-right: the
+// picture is delayed 202 clocks and the syncs 202 - 4 x the setting (4
+// clocks a step, about a console pixel).  Up-down: the vertical sync is put
+// that many lines earlier (picture down) or later (up), from the last
+// frame's line count, at a line's sync.
+reg  [27:0] pos_p = 0, pos_p1 = 0;
+reg   [8:0] wp15 = 0;
+reg   [8:0] sdel = 9'd202;
+reg  [18:0] pbuf [0:511];
+reg   [1:0] sbuf [0:511];
+reg  [18:0] pq = 0;             // {blank, pixel}
+reg   [1:0] sq = 0;             // {hs, vs}
+reg         vbl_l15 = 1;        // (0.69) the vertical blanking as it was at the line's sync
+reg         hs_raw_q = 0;
+always @(posedge clk_pix) begin
+	pos_p1 <= pos; pos_p <= pos_p1;
+	sdel   <= 9'd202 - {pos_p[20], pos_p[20:14], 1'b0} - {pos_p[20], pos_p[20:14], 1'b0};
+	// (0.69) a line counts as picture only if the vertical blanking was
+	// already over at its sync (see below)
+	hs_raw_q <= hs_in;
+	if (hs_in & ~hs_raw_q) vbl_l15 <= vbl_in;
+	wp15   <= wp15 + 1'd1;
+	pbuf[wp15] <= {hbl_in | vbl_in | vbl_l15, pix_hold};
+	pq <= pbuf[wp15 - 9'd202];
+	sbuf[wp15] <= {hs_in, vs_in};
+	sq <= sbuf[wp15 - sdel];
+end
+wire signed [7:0] voff15 = {pos_p[27], pos_p[27:21]};
+reg         hs_q = 0, vs_q = 0, vs_m = 0;
+reg   [8:0] lc15 = 0, tot15 = 9'd262, vst15 = 0;
+reg   [3:0] vlen15 = 4'd3, vcnt15 = 0, vleft15 = 0;
+always @(posedge clk_pix) begin
+	hs_q <= sq[1]; vs_q <= sq[0];
+	if (sq[0] & ~vs_q) begin                     // the console's frame starts: line 0
+		tot15 <= (lc15 > 9'd200) ? lc15 : 9'd262;
+		lc15 <= 0; vcnt15 <= 0;
+	end
+	else if (sq[1] & ~hs_q) begin
+		lc15 <= lc15 + 1'd1;
+		if (vs_q && vcnt15 != 4'd15) vcnt15 <= vcnt15 + 1'd1;
+	end
+	if (~sq[0] & vs_q) vlen15 <= (vcnt15 == 0) ? 4'd1 : vcnt15;
+	vst15 <= voff15[7] ? {2'b00, -voff15[6:0]} : tot15 - {2'b00, voff15[6:0]};
+	if (voff15 == 0) vs_m <= sq[0];
+	else if (sq[1] & ~hs_q) begin
+		if ((sq[0] & ~vs_q ? 9'd0 : lc15 + 1'd1) == vst15) begin vs_m <= 1; vleft15 <= vlen15; end
+		else if (vs_m) begin
+			if (vleft15 <= 4'd1) vs_m <= 0;
+			vleft15 <= vleft15 - 1'd1;
+		end
+	end
+end
+
 reg  [17:0] p15_s = 0;
 reg  [2:0] c15_s = 0;          // {blank, hs, vs}
-reg         vbl_l15 = 1;       // (0.69) the vertical blanking as it was at the line's sync
 reg  [23:0] rgb15 = 0;
 reg         de15 = 0, hs15 = 0, vs15 = 0, sel15 = 0, hs_q15 = 0;
 reg  [12:0] idle15 = 13'h1FFF;
@@ -472,16 +526,16 @@ reg  [10:0] h15 = 0;
 reg   [8:0] v15 = 0;
 always @(posedge clk_pix) begin
 	sel15 <= rgb15k;
-	p15_s <= pix_hold;
+	p15_s <= pq[17:0];
 	// (0.69) a line counts as picture only if the vertical blanking was
 	// already over at its sync: the VDP ends it a little before the line
 	// does, which made a sliver of picture ahead of the first line. The menu
 	// (osd.v) took the sliver for a frame's start and the first line for
 	// another, and with the wrong one of the two it measured a frame of one
 	// line and never drew itself (15 kHz only; which one was chance, and a
-	// console reset could turn it over).
-	if (hs_in & ~c15_s[1]) vbl_l15 <= vbl_in;
-	c15_s <= {hbl_in | vbl_in | vbl_l15, hs_in, vs_in};
+	// console reset could turn it over).  (0.12: vbl_l15 is taken above,
+	// before the position's delay.)
+	c15_s <= {pq[18], hs_q, vs_m};
 	// black outside the picture: a TV takes its black level from the back
 	// porch, so colour there darkens everything
 	// no console picture (not running yet): a 15 kHz frame of our own, so
@@ -505,62 +559,14 @@ always @(posedge clk_pix) begin
 	end
 end
 
-// (0.6) the 15 kHz picture's position.  Left-right: the picture is delayed
-// 202 clocks and the syncs 202 - 4 x the setting (4 clocks a step, about a
-// console pixel), so the picture moves against the syncs either way.
-// Up-down: the vertical sync is put that many lines earlier (picture down)
-// or later (up), from the last frame's line count, at a line's sync.
-reg  [27:0] pos_p = 0, pos_p1 = 0;
-reg   [8:0] wp15 = 0;
-reg   [8:0] sdel = 9'd202;
-reg  [24:0] pbuf [0:511];
-reg   [1:0] sbuf [0:511];
-reg  [24:0] pq = 0;
-reg   [1:0] sq = 0;
-always @(posedge clk_pix) begin
-	pos_p1 <= pos; pos_p <= pos_p1;
-	sdel   <= 9'd202 - {pos_p[20], pos_p[20:14], 1'b0} - {pos_p[20], pos_p[20:14], 1'b0};
-	wp15   <= wp15 + 1'd1;
-	pbuf[wp15] <= {de15, rgb15};
-	pq <= pbuf[wp15 - 9'd202];
-	sbuf[wp15] <= {hs15, vs15};
-	sq <= sbuf[wp15 - sdel];
-end
-wire signed [7:0] voff15 = {pos_p[27], pos_p[27:21]};
-reg         hs_q = 0, vs_q = 0, vs_m = 0;
-reg   [8:0] lc15 = 0, tot15 = 9'd262, vst15 = 0;
-reg   [3:0] vlen15 = 4'd3, vcnt15 = 0, vleft15 = 0;
-always @(posedge clk_pix) begin
-	hs_q <= sq[1]; vs_q <= sq[0];
-	if (sq[0] & ~vs_q) begin                     // the console's frame starts: line 0
-		tot15 <= (lc15 > 9'd200) ? lc15 : 9'd262;
-		lc15 <= 0; vcnt15 <= 0;
-	end
-	else if (sq[1] & ~hs_q) begin
-		lc15 <= lc15 + 1'd1;
-		if (vs_q && vcnt15 != 4'd15) vcnt15 <= vcnt15 + 1'd1;
-	end
-	if (~sq[0] & vs_q) vlen15 <= (vcnt15 == 0) ? 4'd1 : vcnt15;
-	// our own vertical sync: vlen15 lines from the line vst15
-	vst15 <= voff15[7] ? {2'b00, -voff15[6:0]} : tot15 - {2'b00, voff15[6:0]};
-	if (voff15 == 0) vs_m <= sq[0];
-	else if (sq[1] & ~hs_q) begin
-		if ((sq[0] & ~vs_q ? 9'd0 : lc15 + 1'd1) == vst15) begin vs_m <= 1; vleft15 <= vlen15; end
-		else if (vs_m) begin
-			if (vleft15 <= 4'd1) vs_m <= 0;
-			vleft15 <= vleft15 - 1'd1;
-		end
-	end
-end
-
 // the menu's input: the HDMI/VGA picture, or the 15 kHz one in RGB mode
 reg  [23:0] rgb_o = 0;
 reg         de_o = 0, hs_o = 0, vs_o = 0;
 always @(posedge clk_vid) begin
-	rgb_o <= sel15 ? pq[23:0] : rgb1;
-	de_o  <= sel15 ? pq[24]   : de1;
-	hs_o  <= sel15 ? hs_q     : hs1;
-	vs_o  <= sel15 ? vs_m     : vs1;
+	rgb_o <= sel15 ? rgb15 : rgb1;
+	de_o  <= sel15 ? de15  : de1;
+	hs_o  <= sel15 ? hs15  : hs1;
+	vs_o  <= sel15 ? vs15  : vs1;
 end
 
 // ------------------------------------------------------------------ OSD
