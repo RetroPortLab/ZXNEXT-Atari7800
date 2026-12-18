@@ -2,37 +2,6 @@
 
 The Atari 7800 ProSystem, and the Atari 2600 inside it, for the ZX Spectrum Next (KS3).
 
-## What's new
-
-**v0.5**:
-- Dual POKEY: games with two POKEY sound chips play both, one in each speaker (or both in the middle, from the Sound page).
-- Games with the newer (v4) .a78 header get their sound chips and interrupts from it.
-- New options:
-  - POKEY at $440: as the game says, or always on, for dual-POKEY games with an older header
-  - sound chip interrupts: automatic, on or off
-
-**v0.4**:
-- The menu opens more reliably from a pad, and a game no longer sees the button presses that open or close it.
-- Pressing Start alone still works as Reset, but Start pressed on its way to Start + Z no longer resets the game.
-- New controllers: light gun (Alien Brigade, Barnyard Blaster, Crossbow, Meltdown) and trakball, both played with a PS/2 mouse, and the SaveKey, which keeps homebrew games' saves on the SD card.
-- The XEGS keyboard works with games that use it, through a PS/2 keyboard.
-- New options:
-  - swap a port's paddles A and B
-  - choose the 2600 cartridge type by hand, when the automatic choice gets it wrong
-  - show the 7800's overscan
-  - start with random RAM
-  - pause the game while the menu is open
-- F6 pauses and unpauses the game.
-
-**v0.3**: more fixes so the core builds.
-
-**v0.1**: the first build.
-- Plays Atari 7800 games (.a78) and Atari 2600 games (.a26, .bin).
-- 7800 extras: POKEY sound, the YM2151, the XM and the High Score Cartridge, which saves your scores to the SD card.
-- 2600 extras: most kinds of bank switching (found by themselves), the Starpath Supercharger, and flicker blend for games whose sprites flicker.
-- Picture: 720p or 480p over HDMI, VGA, or 15 kHz RGB, with scanlines, composite blend and three palettes.
-- Not supported yet: save states, and 2600 games that need an ARM chip in the cartridge (DPC+, CDF, BUS). Those games show an "Out of Order" screen.
-
 ## Installing
 
 Copy the zip's folders to the root of your Next's SD card:
