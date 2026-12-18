@@ -13,7 +13,7 @@
 #include "input.h"
 #include "fatfs/ff.h"
 
-#define VERSION "NEXT7800 0.14"
+#define VERSION "NEXT7800 0.15"
 
 // Drives: 0: and 1: are the first FAT32 or exFAT partition of SD0 (the card the
 // Next boots from) and SD1; 2: and 3: are SD0's partitions 2 and 3.
@@ -184,6 +184,7 @@ static void set_video(void)
 	POS_CFG = p;
 }
 
+static int joyoff_set;           // the pads kept from the game, as core_write last wrote it
 static void core_write(void)
 {
 	uint32_t c = cfg_shadow & (CC_RUN | CC_2600 | CC_BIOS | CC_HSC | CC_DL | CC_BIOSSIZE(3) | CC_SWLOAD | CC_HSCCLR | CC_SKCLR);
@@ -194,7 +195,8 @@ static void core_write(void)
 	if (joyswap)     c |= CC_JOYSWAP;
 	if (mono)        c |= CC_MONO;
 	if (pokey_mix)   c |= CC_POKEYMIX;
-	if (osd_visible() || input_pads_held()) c |= CC_JOYOFF;
+	joyoff_set = osd_visible() || input_pads_held();
+	if (joyoff_set) c |= CC_JOYOFF;
 	if (ldiff_a)     c |= CC_LDIFF_A;
 	if (rdiff_a)     c |= CC_RDIFF_A;
 	if (bw)          c |= CC_BW;
@@ -1175,8 +1177,12 @@ int main(void)
 		input_poll();
 		hsc_poll(0);
 		sk_poll(0);
-		static int held_was;
-		if (input_pads_held() != held_was) { held_was = input_pads_held(); core_write(); }
+		// (0.15) the pads given back to the game as soon as they are let go: 0.4
+		// to 0.14 looked for a change of the hold, and missed one that came
+		// and went between two looks (a button let go at once after closing
+		// the menu), leaving the pads off until something else wrote the
+		// settings (a mouse click)
+		if ((osd_visible() || input_pads_held()) != joyoff_set) core_write();
 		POST = 0x80 | ((millis() >> 9) & 0x3F);
 		uint32_t mp;
 		if (input_mouse_paddle(&mp)) { mouse_val = mp; core_write(); }
