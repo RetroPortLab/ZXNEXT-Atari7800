@@ -61,6 +61,7 @@
 //   [22:20] port 1's controller: 0 as the cartridge says, 1 joystick,
 //   2 paddles, 3 light gun, 4 trakball, 5 SaveKey; [25:23] port 2's,
 //   [27:26] the light gun's crosshair: 0 small, 1 medium, 2 big, 3 none,
+//   [31:29] the light gun's aim (the hit 2 pixels further right a step),
 //   [28] paused (the menu is open, with "pause with the menu" on)
 // core_cfg6 (0x31): the mouse's packets as MiSTer's ps2_mouse: [24] toggles
 //   with each, [23:16] Y, [15:8] X, [7:0] the buttons and signs
@@ -282,6 +283,7 @@ wire       pd_swap_b  = cfg5[13];
 wire [5:0] bank_force = cfg5[19:14];
 wire [1:0] gun_size   = cfg5[27:26];
 wire       menu_pause = cfg5[28];
+wire [2:0] gun_tune   = cfg5[31:29];   // (0.17) the light gun's aim: the sensor 2 pixels later a step (MiSTer's Gun X Tuning)
 wire [24:0] ps2_mouse = cfg6[24:0];
 wire [1:0] bios_size  = cfg[27:26];
 wire [15:0] cart_flags  = cfg3[15:0];
@@ -650,7 +652,7 @@ lightgun lightgun
 	.CE_PIX      (ce_pix_raw & ~ce_pix_old),
 	.BTN_MODE    (1'b1),
 	.SIZE        (gun_size),
-	.SENSOR_DELAY(tia_en ? 8'd20 : 8'd48),
+	.SENSOR_DELAY((tia_en ? 8'd20 : 8'd48) + {4'd0, gun_tune, 1'b0}),
 	.LINE_DELAY  (tia_en ? 8'd1 : 8'd20),
 	.TARGET      (gun_target),
 	.SENSOR      (gun_sensor),

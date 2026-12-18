@@ -13,7 +13,7 @@
 #include "input.h"
 #include "fatfs/ff.h"
 
-#define VERSION "NEXT7800 0.16"
+#define VERSION "NEXT7800 0.17"
 
 // Drives: 0: and 1: are the first FAT32 or exFAT partition of SD0 (the card the
 // Next boots from) and SD1; 2: and 3: are SD0's partitions 2 and 3.
@@ -34,6 +34,7 @@ static uint8_t mdpad = 1;        // Mega Drive pads
 static uint8_t joyswap;          // player 1 on the right-hand port
 static uint8_t port_ctl[2];      // per port: 0 as the cartridge says, 1 joystick, 2 paddles, 3 light gun, 4 trakball, 5 SaveKey
 static uint8_t pd_swap[2];       // per port: paddles A and B swapped
+static uint8_t gun_tune = 2;     // (0.17) the light gun's aim, 0-7 (shown as -2..+5: 2, MiSTer's 0 + 2 steps, hit right on its crosshair)
 static uint8_t gun_size;         // the light gun's crosshair: 0 small, 1 medium, 2 big, 3 none
 static uint8_t bank;             // 2600 bank switching: 0 detected, else detect2600.sv's number
 static uint8_t overscan;         // show the overscan
@@ -87,7 +88,7 @@ static const struct { const char *key; uint8_t *v; uint8_t max; } cfg_num[] = {
 	{ "region", &region, 2 }, { "bios", &use_bios, 1 }, { "high_score", &hsc_mode, 2 }, { "flicker_blend", &blend, 1 },
 	{ "palette", &palette, 2 }, { "megadrive_pads", &mdpad, 1 }, { "swap_ports", &joyswap, 1 },
 	{ "port1", &port_ctl[0], 5 }, { "port2", &port_ctl[1], 5 }, { "paddles1_swap", &pd_swap[0], 1 }, { "paddles2_swap", &pd_swap[1], 1 },
-	{ "gun_crosshair", &gun_size, 3 }, { "overscan", &overscan, 1 }, { "clear_random", &clear_rand, 1 }, { "pause_with_menu", &pause_menu, 1 },
+	{ "gun_crosshair", &gun_size, 3 }, { "gun_aim", &gun_tune, 7 }, { "overscan", &overscan, 1 }, { "clear_random", &clear_rand, 1 }, { "pause_with_menu", &pause_menu, 1 },
 	{ "hdmi_left_right", &pos[0], 100 }, { "hdmi_up_down", &pos[1], 100 }, { "rgb_left_right", &pos[2], 100 }, { "rgb_up_down", &pos[3], 100 },
 	{ "second_pokey", &pokey2_mode, 1 }, { "pokey_interrupts", &pokey_irq_mode, 2 }, { "pokeys_middle", &pokey_mix, 1 },
 	{ "job_b", &job[0], JOBS - 1 }, { "job_c", &job[1], JOBS - 1 }, { "job_z", &job[2], JOBS - 1 }, { "job_y", &job[3], JOBS - 1 },
@@ -206,7 +207,7 @@ static void core_write(void)
 	CORE_CFG2 = m;
 	CORE_CFG5 = (mouse_val & 0x1FF) | (overscan ? C5_OVERSCAN : 0) | (clear_rand ? C5_CLEARRAND : 0) |
 	            (pd_swap[0] ? C5_SWAPA : 0) | (pd_swap[1] ? C5_SWAPB : 0) | C5_BANK(bank) |
-	            C5_PORTA(port_ctl[0]) | C5_PORTB(port_ctl[1]) | C5_GUN(gun_size) |
+	            C5_PORTA(port_ctl[0]) | C5_PORTB(port_ctl[1]) | C5_GUN(gun_size) | C5_GUNTUNE(gun_tune) |
 	            (pause_menu && osd_visible() && running ? C5_PAUSE : 0);
 	// the header's sound chips, with the menu's POKEY choices
 	uint32_t c3 = hdr_c3;
@@ -563,7 +564,7 @@ enum { MI_CART, MI_RESET, MI_SWITCH, MI_MACH, MI_CTRL, MI_KEYS, MI_PORTS, MI_VID
 enum { WI_LDIFF, WI_RDIFF, WI_BW, WI_BACK, SWITCH_ITEMS };
 enum { HI_REGION, HI_BIOS, HI_HSC, HI_POKEY2, HI_IRQ, HI_BANK, HI_BLEND, HI_PALETTE, HI_OVERSCAN, HI_CLEAR, HI_PAUSE, HI_BACK, MACH_ITEMS };
 enum { CI_MDPAD, CI_SWAP, CI_JOB0, CI_DEFAULT = CI_JOB0 + 7, CI_BACK, CTRL_ITEMS };
-enum { PI_PORT1, PI_PORT2, PI_SWAP1, PI_SWAP2, PI_GUN, PI_BACK, PORTS_ITEMS };
+enum { PI_PORT1, PI_PORT2, PI_SWAP1, PI_SWAP2, PI_GUN, PI_AIM, PI_BACK, PORTS_ITEMS };
 enum { VI_HDMI, VI_SHAPE, VI_SHARP, VI_SCAN, VI_CBLEND, VI_576, VI_VGA, VI_HX, VI_HY, VI_RX, VI_RY, VI_BACK, VIDEO_ITEMS };
 enum { SI_STEREO, SI_TIA, SI_POKEYS, SI_LOWPASS, SI_AUDIO, SI_BACK, SOUND_ITEMS };
 
@@ -752,8 +753,14 @@ static void draw_menu(void)
 		osd_item(1 + PI_SWAP1, IC_JOYSTICK, "Port 1 paddles", pd_swap[0] ? "A, B swapped" : "A, B", menu_sel == PI_SWAP1, 1);
 		osd_item(1 + PI_SWAP2, IC_JOYSTICK, "Port 2 paddles", pd_swap[1] ? "A, B swapped" : "A, B", menu_sel == PI_SWAP2, 1);
 		osd_item(1 + PI_GUN,   IC_VIDEO, "Light gun crosshair", gun_names[gun_size & 3], menu_sel == PI_GUN, 1);
+		{
+			char av[6];
+			int a = gun_tune - 2;
+			if (a) snprintf_(av, sizeof(av), "%c%d", a > 0 ? '+' : '-', a > 0 ? a : -a); else strlcpy_(av, "0", sizeof(av));
+			osd_item(1 + PI_AIM, IC_VIDEO, "Light gun aim", av, menu_sel == PI_AIM, 1);
+		}
 		osd_item(1 + PI_BACK,  IC_EXIT, "Back", 0, menu_sel == PI_BACK, 0);
-		osd_rule(1 + PI_PORT2); osd_rule(1 + PI_GUN);
+		osd_rule(1 + PI_PORT2); osd_rule(1 + PI_AIM);
 		osd_print(9, " Paddles: the d-pad or the mouse", 0); osd_style(9, ST_DIM);
 		osd_print(10, " Light gun, trakball: the mouse", 0); osd_style(10, ST_DIM);
 		draw_footer(menu_sel == PI_BACK ? "Enter select   Esc back" : "\x1e \x1f change   Esc back", 0);
@@ -977,6 +984,7 @@ static __attribute__((noinline)) void menu_key(int k)
 			case PI_SWAP1: pd_swap[0] = !pd_swap[0]; break;
 			case PI_SWAP2: pd_swap[1] = !pd_swap[1]; break;
 			case PI_GUN:   gun_size = (gun_size + (k == MK_LEFT ? 3 : 1)) & 3; break;
+			case PI_AIM:   if (k == MK_ENTER) gun_tune = 2; else if (k == MK_LEFT) { if (gun_tune) gun_tune--; } else if (gun_tune < 7) gun_tune++; break;
 			case PI_BACK:  if (k == MK_ENTER) { menu_mode = M_MAIN; menu_sel = MI_PORTS; } break;
 			}
 			core_write(); cfg_save();

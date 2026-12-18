@@ -86,6 +86,7 @@
 #define C5_PORTB(m)   ((uint32_t)((m) & 7) << 23)
 #define C5_GUN(m)     ((uint32_t)((m) & 3) << 26)
 #define C5_PAUSE      (1u << 28)
+#define C5_GUNTUNE(m) ((uint32_t)((m) & 7) << 29)
 
 // SRAM (word addresses: next/a7800next_core.v)
 #define SRAM_ROM    0x000000u   // the cartridge's ROM, up to 2 MB
