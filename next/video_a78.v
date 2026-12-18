@@ -27,6 +27,7 @@ module video_a78
 	input         vbl_in,       // vertical blanking
 	input         hs_in, vs_in, // the console's own syncs (active high), for 15 kHz RGB
 	input         m26,          // a 2600 game: 912-clock lines (else the 7800's 908)
+	input         blank,        // the console paused: no picture (its video stands still)
 	input         rgb15k,
 	input  [15:0] pcm_l,
 	input  [15:0] pcm_r,
@@ -407,6 +408,9 @@ wire        in_x   = (h >= X0) && (h < X0 + XW);
 wire  [8:0] sample = sx;
 
 reg  [17:0] pix12, pprev = 0;
+reg  [1:0]  blank_vs = 0;
+wire       blank_v = blank_vs[1];
+always @(posedge clk_vid) blank_vs <= {blank_vs[0], blank};
 reg   [8:0] smp_d = 0;
 reg         de0 = 0, hs0 = 0, vs0 = 0, odd0 = 0, pic0 = 0;
 always @(posedge clk_vid) begin
@@ -414,7 +418,7 @@ always @(posedge clk_vid) begin
 	smp_d <= sample;
 	if (sample != smp_d) pprev <= pix12;   // the source pixel before this one
 	de0  <= (h < H_ACT) && (v < V_ACT);
-	pic0 <= in_x && src_in && v_ok;
+	pic0 <= in_x && src_in && v_ok && !blank_v;
 	hs0  <= (h >= H_SS) && (h < H_SE);
 	// (CEA-861: the vsync edges coincide with an hsync's leading edge)
 	if (h == H_SS) vs0 <= (v >= V_SS) && (v < V_SE);
@@ -489,7 +493,7 @@ always @(posedge clk_pix) begin
 		vs15  <= v15 < 9'd3;
 	end
 	else begin
-		rgb15 <= c15_s[2] ? 24'd0 : {x8(p15_s[17:12]), x8(p15_s[11:6]), x8(p15_s[5:0])};
+		rgb15 <= (c15_s[2] | blank) ? 24'd0 : {x8(p15_s[17:12]), x8(p15_s[11:6]), x8(p15_s[5:0])};
 		de15  <= ~c15_s[2];
 		hs15  <= c15_s[1];
 		vs15  <= c15_s[0];

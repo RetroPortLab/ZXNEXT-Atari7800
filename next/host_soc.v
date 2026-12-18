@@ -32,7 +32,7 @@
 //        R  the word read (then the address steps)
 //   0x2C W  a file's last byte (core_cfg's download: the tape or snapshot)
 //   0x2D    core_cfg2
-//   0x2E    core_cfg3    0x2F  core_cfg4    0x30  core_cfg5 (NEXT7800)
+//   0x2E    core_cfg3    0x2F  core_cfg4    0x30  core_cfg5    0x31  core_cfg6 (NEXT7800)
 //   0x20 W  a key: [9] pressed, [8] extended (E0), [7:0] PS/2 set 2 code
 //   0x22 R  disk requests: [11:8] write, [3:0] read, a bit per drive
 //   0x23 W  [1:0] drive, [8] ack (the transfer's start, with the buffer's
@@ -107,6 +107,7 @@ module host_soc #(
 	output reg [31:0] core_cfg3 = 0,     // NEXT7800: 0x2E, 0x2F, 0x30
 	output reg [31:0] core_cfg4 = 0,
 	output reg [31:0] core_cfg5 = 0,
+	output reg [31:0] core_cfg6 = 0,     // 0x31: the mouse's packets
 
 	// the keyboard (hps_io's ps2_key)
 	output reg [10:0] key = 0,
@@ -369,6 +370,7 @@ always @(posedge clk) begin
 				6'h2E: core_cfg3 <= mem_wdata;
 				6'h2F: core_cfg4 <= mem_wdata;
 				6'h30: core_cfg5 <= mem_wdata;
+				6'h31: core_cfg6 <= mem_wdata;
 				6'h12: post_code <= mem_wdata[7:0];
 				6'h18: begin burst_n <= mem_wdata[9:0]; bidx <= 0; bout_v <= 0; bcrc <= 0; end
 				6'h1B: video_cfg <= mem_wdata[15:0];

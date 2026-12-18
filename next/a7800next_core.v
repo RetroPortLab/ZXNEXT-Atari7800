@@ -42,6 +42,7 @@
 //   [23]    left difficulty A (else B)  [24] right difficulty A  [25] 2600 black & white
 //   [27:26] BIOS size: 0 4 KB, 1 16 KB, 2 32 KB
 //   [28]    the High Score Cartridge's RAM is being saved: clear its flag
+//   [29]    the SaveKey's is being saved: clear its flag
 // core_cfg2 (0x2D): a job for each pad button, 4 bits each: B, C, Z, Y, X,
 //   A, Start, Mode (bits 3:0 = B): 0 none, 1 fire 1, 2 fire 2, 3 pause
 //   (7800) / colour - black & white (2600), 4 select, 5 reset, 6 left
@@ -51,12 +52,22 @@
 // core_cfg4 (0x2F): [22:0] the ROM's size in bytes, [26:23] port 1's
 //   controller (byte 55), [30:27] port 2's (byte 56)
 // core_cfg5 (0x30): [7:0] the mouse's paddle position, [8] the mouse's
-//   button (paddle 1's position follows the mouse when it changes)
+//   button (paddle 1's position follows the mouse when it changes),
+//   [9] show the overscan, [10] clear the RAM with random values (else 0),
+//   [12] port 1's paddles A and B swapped, [13] port 2's,
+//   [19:14] the 2600 bank switching scheme (0: detect2600's),
+//   [22:20] port 1's controller: 0 as the cartridge says, 1 joystick,
+//   2 paddles, 3 light gun, 4 trakball, 5 SaveKey; [25:23] port 2's,
+//   [27:26] the light gun's crosshair: 0 small, 1 medium, 2 big, 3 none,
+//   [28] paused (the menu is open, with "pause with the menu" on)
+// core_cfg6 (0x31): the mouse's packets as MiSTer's ps2_mouse: [24] toggles
+//   with each, [23:16] Y, [15:8] X, [7:0] the buttons and signs
 //
 // core_status (0x1D): [0] the High Score Cartridge's RAM was written (the
 //   firmware saves it), [1] left difficulty A, [2] right difficulty A,
 //   [3] black & white, [4] the TIA's video is on, [5] PAL,
-//   [13:8] the bank switching scheme detect2600 found
+//   [13:8] the bank switching scheme detect2600 found, [14] the SaveKey
+//   was written, [15] paused (F6 or the menu)
 // core_status2 (0x1E): [9:0] the console's lines a frame, [10] clk_sys is
 //   locked, [11] it is the 2600's (sel26)
 //
@@ -65,6 +76,7 @@
 //   0x200000  the cartridge's RAM (SuperGame, XM, 2600 RAM carts), 256 KB
 //   0x240000  the BIOS, up to 32 KB
 //   0x248000  the High Score Cartridge's RAM, 2 KB
+//   0x250000  the SaveKey's EEPROM, 32 KB
 //
 // MIT (Atari7800.sv) / GPL-3.0 (the Next's parts)
 
@@ -113,6 +125,7 @@ module a7800next_core
 	output        vid_hbl, vid_vbl,
 	output        vid_hs, vid_vs,
 	output        sel26,         // the console clock for a 2600 game (clocks_a78)
+	output        vid_blank,     // paused: no picture (the console's video stands still)
 	input         locked_sys,
 	input   [9:0] vid_lines,
 	output        io_osd,
@@ -135,7 +148,7 @@ assign sram_ce_n = 1'b0;
 // ------------------------------------------------------------------ control CPU
 wire [55:0] keyb_matrix;
 wire  [5:0] joy_l, joy_r, ext_l, ext_r;
-wire [31:0] core_cfg, core_cfg2, core_cfg3, core_cfg4, core_cfg5;
+wire [31:0] core_cfg, core_cfg2, core_cfg3, core_cfg4, core_cfg5, core_cfg6;
 wire        soc_uart_tx;
 wire  [7:0] post_code;
 wire        dl_req_t;
@@ -203,6 +216,7 @@ host_soc #(
 	.core_cfg3    (core_cfg3),
 	.core_cfg4    (core_cfg4),
 	.core_cfg5    (core_cfg5),
+	.core_cfg6    (core_cfg6),
 	.key          (ps2_key),
 	.blk_rd       (4'd0),
 	.blk_wr       (4'd0),
@@ -220,8 +234,8 @@ host_soc #(
 
 next_keyb keyb (.clk(clk_sys), .row_n(keyb_row_n), .col_n(keyb_col_n), .matrix(keyb_matrix));
 
-reg  [31:0] cfg = 0, cfg2 = 0, cfg3 = 0, cfg4 = 0, cfg5 = 0;
-always @(posedge clk_sys) begin cfg <= core_cfg; cfg2 <= core_cfg2; cfg3 <= core_cfg3; cfg4 <= core_cfg4; cfg5 <= core_cfg5; end
+reg  [31:0] cfg = 0, cfg2 = 0, cfg3 = 0, cfg4 = 0, cfg5 = 0, cfg6 = 0;
+always @(posedge clk_sys) begin cfg <= core_cfg; cfg2 <= core_cfg2; cfg3 <= core_cfg3; cfg4 <= core_cfg4; cfg5 <= core_cfg5; cfg6 <= core_cfg6; end
 
 wire md_en = cfg[11];
 wire joy_p7;
@@ -254,8 +268,16 @@ wire       joyswap    = cfg[12];
 wire [1:0] lp_mode    = cfg[14:13];
 wire       mono       = cfg[15];
 wire       pads_off   = cfg[16];
-wire [1:0] port_a_cfg = cfg[18:17];
-wire [1:0] port_b_cfg = cfg[20:19];
+wire [2:0] port_a_cfg = cfg5[22:20];
+wire [2:0] port_b_cfg = cfg5[25:23];
+wire       show_overscan = cfg5[9];
+wire       clear_random  = cfg5[10];
+wire       pd_swap_a  = cfg5[12];
+wire       pd_swap_b  = cfg5[13];
+wire [5:0] bank_force = cfg5[19:14];
+wire [1:0] gun_size   = cfg5[27:26];
+wire       menu_pause = cfg5[28];
+wire [24:0] ps2_mouse = cfg6[24:0];
 wire [1:0] bios_size  = cfg[27:26];
 wire [15:0] cart_flags  = cfg3[15:0];
 wire  [7:0] cart_mapper = cfg3[23:16];
@@ -304,7 +326,7 @@ endfunction
 // difficulty, F5 right difficulty; and player 1's stick: the cursor keys,
 // Space or Ctrl fire 1, Alt fire 2, Return reset, Tab select
 reg  k_up = 0, k_dn = 0, k_lt = 0, k_rt = 0, k_f1 = 0, k_f2 = 0;
-reg  k_sel = 0, k_rst = 0, k_pause = 0, k_ldiff = 0, k_rdiff = 0;
+reg  k_sel = 0, k_rst = 0, k_pause = 0, k_ldiff = 0, k_rdiff = 0, k_halt = 0;
 reg  key_t = 0;
 always @(posedge clk_sys) begin
 	key_t <= ps2_key[10];
@@ -321,23 +343,35 @@ always @(posedge clk_sys) begin
 			9'h004: k_pause <= ps2_key[9];
 			9'h00C: k_ldiff <= ps2_key[9];
 			9'h003: k_rdiff <= ps2_key[9];
+			9'h00B: k_halt  <= ps2_key[9];
 			default: ;
 		endcase
-	if (core_reset && !run) {k_up, k_dn, k_lt, k_rt, k_f1, k_f2, k_sel, k_rst, k_pause, k_ldiff, k_rdiff} <= 0;
+	if (core_reset && !run) {k_up, k_dn, k_lt, k_rt, k_f1, k_f2, k_sel, k_rst, k_pause, k_ldiff, k_rdiff, k_halt} <= 0;
 end
 wire [11:0] kjoy = {k_rdiff, k_ldiff, 1'b0, k_rst, k_sel, k_pause, k_f2, k_f1, k_up, k_dn, k_lt, k_rt};
 
 // (Start + Z opens the menu: that pad is then held off until all its
-// buttons and directions are up, so the game doesn't see the chord)
-wire [7:0] pb_l = pad_btn(joy_l, md_en ? ext_l : 6'd0);
-wire [7:0] pb_r = pad_btn(joy_r, md_en ? ext_r : 6'd0);
+// buttons and directions are up, so the game doesn't see the chord.  And
+// Start itself waits: held 0.1 s without Z it goes through, let go sooner it
+// goes through for 0.1 s then (a tap still works), and with Z pressed in
+// that time never: so Start before Z doesn't reset the game.)
+wire [7:0] pb_l0 = pad_btn(joy_l, md_en ? ext_l : 6'd0);
+wire [7:0] pb_r0 = pad_btn(joy_r, md_en ? ext_r : 6'd0);
+wire       st_l, st_r;
+start_gate sg_l (.clk(clk_sys), .start(pb_l0[6]), .z(pb_l0[2]), .out(st_l));
+start_gate sg_r (.clk(clk_sys), .start(pb_r0[6]), .z(pb_r0[2]), .out(st_r));
+wire [7:0] pb_l = {pb_l0[7], pb_l0[6], pb_l0[5:0]};
+wire [7:0] pb_r = {pb_r0[7], pb_r0[6], pb_r0[5:0]};
 reg  chord_l = 0, chord_r = 0;
 always @(posedge clk_sys) begin
 	if (pb_l[6] & pb_l[2]) chord_l <= 1; else if (~|pb_l && ~|joy_l[3:0]) chord_l <= 0;
 	if (pb_r[6] & pb_r[2]) chord_r <= 1; else if (~|pb_r && ~|joy_r[3:0]) chord_r <= 0;
 end
-wire [11:0] pj_l = (chord_l | (pb_l[6] & pb_l[2])) ? 12'd0 : pad_joy(joy_l, md_en ? ext_l : 6'd0, cfg2);
-wire [11:0] pj_r = (chord_r | (pb_r[6] & pb_r[2])) ? 12'd0 : pad_joy(joy_r, md_en ? ext_r : 6'd0, cfg2);
+// (the pad's ext bits with Start as start_gate lets it through: e[4])
+wire  [5:0] ext_lg = md_en ? {ext_l[5], st_l, ext_l[3:0]} : 6'd0;
+wire  [5:0] ext_rg = md_en ? {ext_r[5], st_r, ext_r[3:0]} : 6'd0;
+wire [11:0] pj_l = (chord_l | (pb_l[6] & pb_l[2])) ? 12'd0 : pad_joy(joy_l, ext_lg, cfg2);
+wire [11:0] pj_r = (chord_r | (pb_r[6] & pb_r[2])) ? 12'd0 : pad_joy(joy_r, ext_rg, cfg2);
 wire [11:0] joy0 = pads_off ? 12'd0 : (joyswap ? pj_r : pj_l) | kjoy;   // player 1
 wire [11:0] joy1 = pads_off ? 12'd0 : (joyswap ? pj_l : pj_r);          // player 2
 
@@ -359,6 +393,16 @@ always @(posedge clk_sys) begin
 	end
 end
 
+// paused: F6 flips it (MiSTer's halt), or the menu while it is open
+reg  halt = 0, k_halt_d = 0;
+always @(posedge clk_sys) begin
+	k_halt_d <= k_halt;
+	if (core_reset) halt <= 0;
+	else if (k_halt & ~k_halt_d) halt <= ~halt;
+end
+wire paused = (halt | menu_pause) & ~core_reset;
+assign vid_blank = paused;
+
 // paddles: each player's d-pad (left / right) turns a paddle; the mouse
 // turns player 1's when it moves.  Positions 0-255, 128 the middle; right
 // is lower (less resistance: the TIA's capacitor charges sooner)
@@ -379,10 +423,20 @@ end
 wire pdb0 = joy0[4] | cfg5[8];
 wire pdb1 = joy1[4];
 
-// the ports' controllers (Atari7800.sv's types): 0 none, 1 joystick, 3 paddles
-function [3:0] port_type(input [1:0] c, input [3:0] hdr);
-	port_type = c == 2'd1 ? 4'd1 : c == 2'd2 ? 4'd3 :
-	            hdr == 4'd0 ? 4'd0 : hdr == 4'd3 ? 4'd3 : 4'd1;
+// the ports' controllers (Atari7800.sv's types): 0 none, 1 joystick,
+// 2 light gun, 3 paddles, 4 trakball, 11 SaveKey.  The .a78 header's: 0 none,
+// 1 7800 joystick, 2 light gun, 3 paddles, 4 trakball, 5 2600 joystick,
+// 10 SaveKey / AtariVox; the rest (driving, keypads, mice) as a joystick.
+function [3:0] port_type(input [2:0] c, input [3:0] hdr);
+	case (c)
+		3'd1: port_type = 4'd1;
+		3'd2: port_type = 4'd3;
+		3'd3: port_type = 4'd2;
+		3'd4: port_type = 4'd4;
+		3'd5: port_type = 4'd11;
+		default: port_type = hdr == 4'd0 ? 4'd0 : hdr == 4'd2 ? 4'd2 : hdr == 4'd3 ? 4'd3 :
+		                     hdr == 4'd4 ? 4'd4 : hdr == 4'd10 ? 4'd11 : 4'd1;
+	endcase
 endfunction
 wire [3:0] porta_type = port_type(port_a_cfg, tia_mode ? 4'd1 : joy0_type);
 wire [3:0] portb_type = port_type(port_b_cfg, tia_mode ? 4'd1 : joy1_type);
@@ -408,6 +462,7 @@ wire        cartram_wr, cartram_rd;
 wire  [7:0] cartram_wrdata;
 wire        hsc_ram_cs;
 wire        bios_sel;
+wire        PAread;
 wire  [3:0] i_read;
 wire  [7:0] qa;                         // the SRAM's byte for the bus (below)
 wire  [5:0] force_bs;
@@ -425,7 +480,7 @@ Atari7800 main
 	.clk_sys      (clk_sys),
 	.reset        (core_reset),
 	.loading      (~run),
-	.pause        (1'b0),
+	.pause        (paused),
 
 	.RED          (R),
 	.GREEN        (G),
@@ -440,7 +495,7 @@ Atari7800 main
 	.comp_tog     (),
 	.comp_maria   (),
 	.show_border  (1'b1),
-	.show_overscan(1'b0),
+	.show_overscan(show_overscan),
 	.PAL          (region_select),
 	.pal_temp     (pal_temp),
 	.tia_mode     (tia_mode),
@@ -465,7 +520,7 @@ Atari7800 main
 	.cart_save    (8'd0),
 	.cart_din     (cart_din),
 	.cart_xm      (tia_mode ? 8'd0 : {7'd0, cart_xm}),
-	.ps2_key      (11'd0),
+	.ps2_key      (ps2_key),      // (the XEGS keyboard, through POKEY)
 
 	.cartram_addr   (cartram_addr),
 	.cartram_wr     (cartram_wr),
@@ -519,9 +574,9 @@ Atari7800 main
 	.PBin         (PBin),
 	.PAout        (PAout),
 	.PBout        (PBout),
-	.PAread       (),
+	.PAread       (PAread),
 
-	.force_bs     (tia_mode ? force_bs : 6'd0),
+	.force_bs     (tia_mode ? (|bank_force ? bank_force : force_bs) : 6'd0),
 	.mapper_revision(mapper_revision),
 	.cdf_ldx      (1'b0),
 	.cdf_ldy      (1'b0),
@@ -531,7 +586,7 @@ Atari7800 main
 	.cdfj_stack   (32'd0),
 	.arm_audio_size_addr(16'd0),
 	.sc           (sc),
-	.clearval     (8'h00),
+	.clearval     (clear_random ? lfsr[7:0] : 8'h00),
 	.random       (lfsr[7:0]),
 	.decomb       (1'b0),
 	.mapper       (6'd0),
@@ -563,12 +618,96 @@ assign PBin[0] = ~(joy0[8] | joy1[8]);
 // paddles: the TIA's dump pins (Atari7800.sv's paddle_timer)
 wire [3:0] pad_wire;
 wire [3:0] paddle_mask = {portb_type == 4'd3 ? 2'b11 : 2'b00, porta_type == 4'd3 ? 2'b11 : 2'b00};
-paddle_timer pt0 (clk_sys, 1'b1, core_reset || ~paddle_mask[0], {2'b0, pd0}, ~iout[1], i_read[0], pad_wire[0], );
-paddle_timer pt1 (clk_sys, 1'b1, core_reset || ~paddle_mask[1], {2'b0, pd1}, ~iout[1], i_read[1], pad_wire[1], );
-paddle_timer pt2 (clk_sys, 1'b1, core_reset || ~paddle_mask[2], {2'b0, pd0}, ~iout[1], i_read[2], pad_wire[2], );
-paddle_timer pt3 (clk_sys, 1'b1, core_reset || ~paddle_mask[3], {2'b0, pd1}, ~iout[1], i_read[3], pad_wire[3], );
-wire [3:0] pad_muxa = {~pdb0, ~pdb1, pad_wire[1:0]};
-wire [3:0] pad_muxb = {~pdb0, ~pdb1, pad_wire[3:2]};
+// (a port's paddles A and B swapped: player 1 turns B, player 2 A; for
+// Astroblast and Demons to Diamonds, which use 1B, and Tac Scan, 2B)
+wire [7:0] pd_a0 = pd_swap_a ? pd1 : pd0, pd_a1 = pd_swap_a ? pd0 : pd1;
+wire [7:0] pd_b0 = pd_swap_b ? pd1 : pd0, pd_b1 = pd_swap_b ? pd0 : pd1;
+wire       pb_a0 = pd_swap_a ? pdb1 : pdb0, pb_a1 = pd_swap_a ? pdb0 : pdb1;
+wire       pb_b0 = pd_swap_b ? pdb1 : pdb0, pb_b1 = pd_swap_b ? pdb0 : pdb1;
+paddle_timer pt0 (clk_sys, 1'b1, core_reset || ~paddle_mask[0], {2'b0, pd_a0}, ~iout[1], i_read[0], pad_wire[0], );
+paddle_timer pt1 (clk_sys, 1'b1, core_reset || ~paddle_mask[1], {2'b0, pd_a1}, ~iout[1], i_read[1], pad_wire[1], );
+paddle_timer pt2 (clk_sys, 1'b1, core_reset || ~paddle_mask[2], {2'b0, pd_b0}, ~iout[1], i_read[2], pad_wire[2], );
+paddle_timer pt3 (clk_sys, 1'b1, core_reset || ~paddle_mask[3], {2'b0, pd_b1}, ~iout[1], i_read[3], pad_wire[3], );
+wire [3:0] pad_muxa = {~pb_a0, ~pb_a1, pad_wire[1:0]};
+wire [3:0] pad_muxb = {~pb_b0, ~pb_b1, pad_wire[3:2]};
+
+// the light gun: the mouse aims it (MiSTer's lightgun.sv), its left button
+// is the trigger; the crosshair is drawn on the picture
+wire gun_port = portb_type == 4'd2;
+wire gun_en   = porta_type == 4'd2 || portb_type == 4'd2;
+wire gun_target, gun_sensor, gun_trigger;
+reg  ce_pix_old = 0;
+always @(posedge clk_sys) ce_pix_old <= ce_pix_raw;
+lightgun lightgun
+(
+	.CLK         (clk_sys),
+	.RESET       (core_reset),
+	.MOUSE       (ps2_mouse),
+	.MOUSE_XY    (1'b1),
+	.LIGHT       (|R[7:4] || |G[7:4] || |B[7:4]),
+	.H_WIDTH     (tia_en ? 10'd160 : 10'd372),
+	.JOY_X       (8'd0),
+	.JOY_Y       (8'd0),
+	.JOY_TRIG    (1'b0),
+	.HDE         (~HBlank),
+	.VDE         (~VBlank_orig),
+	.CE_PIX      (ce_pix_raw & ~ce_pix_old),
+	.BTN_MODE    (1'b1),
+	.SIZE        (gun_size),
+	.SENSOR_DELAY(tia_en ? 8'd20 : 8'd48),
+	.LINE_DELAY  (tia_en ? 8'd1 : 8'd20),
+	.TARGET      (gun_target),
+	.SENSOR      (gun_sensor),
+	.TRIGGER     (gun_trigger)
+);
+
+// the trakball (CX22 / CX80): the mouse's movement fed out a step for each
+// read of the RIOT's port A (Atari7800.sv's)
+reg  [7:0] mouse_x = 0, mouse_y = 0;
+reg        dir_x = 0, dir_y = 0, xtog = 0, ytog = 0, tb_btn = 0, ms_old = 0;
+reg  [3:0] trackball = 0;
+always @(posedge clk_sys) begin
+	ms_old <= ps2_mouse[24];
+	if (PAread) begin
+		if (mouse_y > 0) begin ytog <= ~ytog; mouse_y <= mouse_y - 1'd1; end
+		if (mouse_x > 0) begin xtog <= ~xtog; mouse_x <= mouse_x - 1'd1; end
+		trackball <= {ytog, dir_y, xtog, dir_x};
+	end
+	if (ms_old != ps2_mouse[24]) begin
+		tb_btn  <= ps2_mouse[0] | ps2_mouse[1];
+		mouse_x <= ps2_mouse[4] ? ~ps2_mouse[15:8] : ps2_mouse[15:8];
+		mouse_y <= ps2_mouse[5] ? ~ps2_mouse[23:16] : ps2_mouse[23:16];
+		dir_x   <= ~ps2_mouse[4];
+		dir_y   <= ps2_mouse[5];
+	end
+end
+
+// the SaveKey (a 24LC256 EEPROM on the port's pins 3 and 4: MiSTer's
+// EEPROM_24LC0X), its 32 KB in the SRAM through slot B (below)
+wire        sk_en = porta_type == 4'd11 || portb_type == 4'd11;
+wire        ep_do;
+wire  [7:0] sk_d;
+wire [14:0] sk_a;
+wire        sk_rd, sk_wr;
+reg         sk_done = 0;
+reg   [7:0] sk_q = 0;
+EEPROM_24LC0X #(.ADDR_WIDTH(15), .PAGE_WIDTH(6)) savekey
+(
+	.clk          (clk_sys),
+	.ce           (1'b1),
+	.reset        (core_reset || ~sk_en),
+	.SCL          (portb_type == 4'd11 ? PAout[3] : PAout[7]),
+	.SDA_in       (portb_type == 4'd11 ? PAout[2] : PAout[6]),
+	.SDA_out      (ep_do),
+	.E_id         (3'd0),
+	.WC_n         (1'b0),
+	.data_from_ram(sk_q),
+	.data_to_ram  (sk_d),
+	.ram_addr     (sk_a),
+	.ram_read     (sk_rd),
+	.ram_write    (sk_wr),
+	.ram_done     (sk_done)
+);
 
 wire joya_b2 = ~PBout[2] && ~tia_en;
 wire joyb_b2 = ~PBout[4] && ~tia_en;
@@ -582,12 +721,18 @@ always @* begin
 	ilatch[1] = tia_en ? ~joy1[4] : ~(joy1[4] || joy1[5]);
 	case (porta_type)
 		4'd0: begin PAin[7:4] = 4'b1111; ilatch[0] = 1'b1; idump[1:0] = 2'b00; end
+		4'd2: if (~gun_port) begin PAin[7:4] = {3'b111, gun_trigger}; ilatch[0] = ~gun_sensor; idump[1:0] = 2'b00; end
 		4'd3: begin PAin[7:4] = {pad_muxa[3:2], 2'b11}; idump[1:0] = pad_muxa[1:0]; ilatch[0] = 1'b1; end
+		4'd4: begin PAin[7:4] = trackball; ilatch[0] = ~tb_btn; idump[1:0] = 2'b00; end
+		4'd11: begin PAin[6] = ep_do; end
 		default: ;
 	endcase
 	case (portb_type)
 		4'd0: begin PAin[3:0] = 4'b1111; ilatch[1] = 1'b1; idump[3:2] = 2'b00; end
+		4'd2: if (gun_port) begin PAin[3:0] = {3'b111, gun_trigger}; ilatch[1] = ~gun_sensor; idump[3:2] = 2'b00; end
 		4'd3: begin PAin[3:0] = {pad_muxb[3:2], 2'b11}; idump[3:2] = pad_muxb[1:0]; ilatch[1] = 1'b1; end
+		4'd4: if (porta_type != 4'd4) begin PAin[3:0] = trackball; ilatch[1] = ~tb_btn; idump[3:2] = 2'b00; end
+		4'd11: begin PAin[2] = ep_do; end
 		default: ;
 	endcase
 	// two-button mode: pin 6 stays up
@@ -667,9 +812,10 @@ end
 reg  [1:0] ce_d = 0;
 always @(posedge clk_sys) ce_d <= {ce_d[0], ce_pix_raw};
 assign vid_ce  = ce_pix_raw | (tia_en & ce_d[1]);
-assign vid_r   = R[7:2];
-assign vid_g   = G[7:2];
-assign vid_b   = B[7:2];
+wire   gun_x   = gun_en & gun_target;
+assign vid_r   = gun_x ? 6'h3F : R[7:2];
+assign vid_g   = gun_x ? 6'h00 : G[7:2];
+assign vid_b   = gun_x ? 6'h00 : B[7:2];
 assign vid_hbl = HBlank;
 assign vid_vbl = VBlank;
 assign vid_hs  = HSync;
@@ -682,7 +828,8 @@ always @(posedge clk_sys) begin
 	else if (~RW & hsc_ram_cs & hsc_en & ~core_reset) hsc_dirty <= 1;
 end
 
-assign core_status  = {18'd0, force_bs, 2'd0, region_select, tia_en, bw, rdiff_a, ldiff_a, hsc_dirty};
+reg sk_dirty = 0;
+assign core_status  = {16'd0, paused, sk_dirty, 2'd0, force_bs, 2'd0, region_select, tia_en, bw, rdiff_a, ldiff_a, hsc_dirty};
 assign core_status2 = {20'd0, sel26, locked_sys, vid_lines};
 
 // ------------------------------------------------------------------ SRAM
@@ -705,6 +852,7 @@ assign core_status2 = {20'd0, sel26, locked_sys, vid_lines};
 localparam [20:0] W_RAM  = 21'h100000;   // word address of 0x200000
 localparam [20:0] W_BIOS = 21'h120000;   //                 0x240000
 localparam [20:0] W_HSC  = 21'h124000;   //                 0x248000
+localparam [20:0] W_SK   = 21'h128000;   //                 0x250000
 
 // ---- slot A's request (combinational, clk_sys)
 wire [14:0] bios_mask = bios_size == 2'd0 ? 15'h0FFF : bios_size == 2'd1 ? 15'h3FFF : 15'h7FFF;
@@ -731,35 +879,56 @@ always @* begin
 	if (core_reset) a_wr = 1'b0;
 end
 
-// ---- slot B's request (clk_sys): the host port
+// ---- slot B's request (clk_sys): the host port, or the SaveKey
 reg         host_pend = 0;
 reg         dl_req_d = 0;
 reg         host_rd = 0;
-reg         b_go = 0, b_we = 0;
+reg         b_go = 0, b_we = 0, b_sk = 0, sk_hi = 0, sk_busy = 0;
 reg  [20:0] b_addr = 0;
 reg  [15:0] b_data = 0;
+reg   [1:0] b_be = 2'b11;
 reg   [1:0] b_wait = 0;                  // clocks until a read's word is in b_q
 wire [15:0] b_q;
 always @(posedge clk_sys) begin
 	dl_req_d  <= dl_req_t;
 	host_wr_p <= 0;
-	b_go <= 0;
+	b_go    <= 0;
+	sk_done <= 0;
 	if (dl_req_t != dl_req_d) begin host_pend <= 1; host_rd <= dl_rd; end
-	if (host_pend && b_wait == 0) begin
+	if (cfg[29]) sk_dirty <= 0;
+	if (b_wait == 0 && host_pend) begin
 		host_pend <= 0;
 		b_go   <= 1;
+		b_sk   <= 0;
 		b_we   <= ~host_rd;
 		b_addr <= dl_addr;
 		b_data <= dl_data;
+		b_be   <= 2'b11;
 		if (host_rd) b_wait <= 2'd3;
 		else begin
 			dl_ack_t  <= ~dl_ack_t;      // (a write: done as far as the CPU need know)
 			host_wr_p <= 1; host_wr_a <= dl_addr; host_wr_d <= dl_data;
 		end
 	end
+	else if (b_wait == 0 && (sk_rd | sk_wr) && !sk_busy && !sk_done) begin
+		// (one access for each of the EEPROM's requests: it lets go when done)
+		b_go    <= 1;
+		b_sk    <= 1;
+		b_we    <= sk_wr;
+		b_addr  <= W_SK + {7'd0, sk_a[14:1]};
+		b_data  <= {sk_d, sk_d};
+		b_be    <= sk_a[0] ? 2'b10 : 2'b01;
+		sk_hi   <= sk_a[0];
+		sk_busy <= 1;
+		b_wait  <= 2'd3;
+		if (sk_wr) sk_dirty <= 1;
+	end
 	if (b_wait != 0) begin
 		b_wait <= b_wait - 1'd1;
-		if (b_wait == 2'd1) begin dl_q <= b_q; dl_ack_t <= ~dl_ack_t; end
+		if (b_wait == 2'd1) begin
+			if (b_sk) begin sk_q <= sk_hi ? b_q[15:8] : b_q[7:0]; sk_done <= 1; sk_busy <= 0; end
+			else begin dl_q <= b_q; dl_ack_t <= ~dl_ack_t; end
+		end
 	end
 end
 
@@ -789,8 +958,8 @@ always @(posedge clk_mem) begin
 			sram_a    <= b_addr;
 			sb_we     <= b_go & b_we;
 			sb_rd     <= ~(b_go & b_we);
-			sram_ub_n <= 1'b0;
-			sram_lb_n <= 1'b0;
+			sram_ub_n <= (b_go & b_we) & ~b_be[1];
+			sram_lb_n <= (b_go & b_we) & ~b_be[0];
 			sram_dout <= b_data;
 			sram_dout_en <= {16{b_go & b_we}};
 		end
@@ -853,5 +1022,33 @@ wire signed [16:0] d = $signed({x[15], x}) - $signed(acc[24:8]);
 always @(posedge clk) begin
 	acc <= acc + d * $signed({1'b0, mode[0], ~mode[0]});
 	y   <= mode != 0 ? acc[23:8] : x;
+end
+endmodule
+
+// Start, held back a little (above): through when held 0.1 s without Z;
+// a shorter press (no Z) goes through for 0.1 s when let go
+module start_gate
+(
+	input      clk,
+	input      start,
+	input      z,
+	output reg out = 0
+);
+localparam [20:0] T = 21'd1430000;   // 0.1 s at 14.3 MHz
+reg [20:0] held = 0, pulse = 0;
+reg        zs = 0, was = 0;
+always @(posedge clk) begin
+	was <= start;
+	if (start) begin
+		if (z) zs <= 1;
+		if (held != T) held <= held + 1'd1;
+	end
+	else begin
+		if (was && !zs && held != T) pulse <= T;
+		held <= 0;
+		zs   <= 0;
+	end
+	if (pulse != 0) pulse <= pulse - 1'd1;
+	out <= (start && held == T && !zs && !z) || pulse != 0;
 end
 endmodule

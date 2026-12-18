@@ -177,7 +177,8 @@ static int ps2_cmd(int ch, uint8_t v)
 // that paddle's button)
 static uint8_t mouse_pkt[3], mouse_n;
 static int16_t mouse_pos = 128;
-static uint8_t mouse_btn, mouse_new;
+static uint8_t mouse_btn, mouse_new, mouse_pnew;
+static uint32_t mouse_word;        // the packet as MiSTer's ps2_mouse (the light gun, the trakball)
 static int ps2_cmd(int ch, uint8_t v);
 static void mouse_enable(int ch)
 {
@@ -199,6 +200,15 @@ static void mouse_byte(uint8_t b)
 	if (mouse_pos > 255) mouse_pos = 255;
 	mouse_btn = mouse_pkt[0] & 3;
 	mouse_new = 1;
+	mouse_word = ((~mouse_word) & (1u << 24)) | ((uint32_t)mouse_pkt[2] << 16) | ((uint32_t)mouse_pkt[1] << 8) | mouse_pkt[0];
+	mouse_pnew = 1;
+}
+int input_mouse_packet(uint32_t *v)
+{
+	if (!mouse_pnew) return 0;
+	mouse_pnew = 0;
+	*v = mouse_word;
+	return 1;
 }
 int input_mouse_paddle(uint32_t *v)
 {
@@ -389,6 +399,7 @@ static void pads_poll(void)
 
 void input_pads(int on) { pad_on = on; if (!on) pads_release(); }
 int  input_pads_held(void) { return pads_hold; }
+void input_pads_hold(void) { pads_hold = 1; }
 
 // ------------------------------------------------------------ buttons
 static uint32_t btn_prev, reset_t0;

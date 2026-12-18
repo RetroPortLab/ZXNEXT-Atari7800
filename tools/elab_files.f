@@ -68,6 +68,8 @@ rtl/video_mux.sv
 rtl/RIOT/M6532.sv
 rtl/paddles.sv
 rtl/a78_cart_extent.sv
+rtl/lightgun.sv
+rtl/EEPROM_24LC256.sv
 rtl/top.sv
 rtl/mapper_fa2.sv
 next/a7800next_top.v

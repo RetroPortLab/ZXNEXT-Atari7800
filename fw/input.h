@@ -19,7 +19,9 @@ void input_menu_push(int k);
 int  input_take_menu_toggle(void);
 int  input_take_reset(void);
 void input_pads(int on);                 // the pads' buttons give their keys
-int  input_pads_held(void);              // Start + Z still held after opening the menu
+int  input_pads_held(void);              // Start + Z still held after opening the menu (or a button after closing it)
+void input_pads_hold(void);              // keep the pads from the game until every button is up
+int  input_mouse_packet(uint32_t *v);    // the mouse's last packet as MiSTer's ps2_mouse, when there is a new one
 void input_pad_keys(const uint16_t *keys);   // a key for each button: B C Z Y X A Start Mode
 void input_pad_learn(int on);            // the next pad button pressed is remembered
 int  input_pad_learnt(void);             // that button (0-7), or -1

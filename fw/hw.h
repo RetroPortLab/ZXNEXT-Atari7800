@@ -39,7 +39,8 @@
 #define CORE_CFG2   REG(0x2D)   // a job for each pad button, 4 bits each: B C Z Y X A Start Mode
 #define CORE_CFG3   REG(0x2E)   // the .a78 header: [15:0] flags, [23:16] mapper, [24] XM, [25] PAL
 #define CORE_CFG4   REG(0x2F)   // [22:0] the ROM's size, [26:23] port 1 controller, [30:27] port 2's
-#define CORE_CFG5   REG(0x30)   // [7:0] the mouse's paddle position, [8] its button
+#define CORE_CFG5   REG(0x30)   // [8:0] the mouse's paddle, and settings (C5_ below)
+#define CORE_CFG6   REG(0x31)   // the mouse's packets (MiSTer's ps2_mouse)
 
 #define BTN_DRIVE  (1u << 16)   // "Drive" / DivMMC button
 #define BTN_NMI    (1u << 17)   // NMI / Multiface button
@@ -60,20 +61,31 @@
 #define CC_LOWPASS(m) ((uint32_t)(m) << 13)
 #define CC_MONO       (1u << 15)
 #define CC_JOYOFF     (1u << 16)
-#define CC_PORTA(m)   ((uint32_t)(m) << 17)
-#define CC_PORTB(m)   ((uint32_t)(m) << 19)
 #define CC_SWLOAD     (1u << 22)
 #define CC_LDIFF_A    (1u << 23)
 #define CC_RDIFF_A    (1u << 24)
 #define CC_BW         (1u << 25)
 #define CC_BIOSSIZE(m) ((uint32_t)(m) << 26)
 #define CC_HSCCLR     (1u << 28)
+#define CC_SKCLR      (1u << 29)
+
+// core_cfg5
+#define C5_OVERSCAN   (1u << 9)
+#define C5_CLEARRAND  (1u << 10)
+#define C5_SWAPA      (1u << 12)
+#define C5_SWAPB      (1u << 13)
+#define C5_BANK(b)    ((uint32_t)((b) & 63) << 14)
+#define C5_PORTA(m)   ((uint32_t)((m) & 7) << 20)
+#define C5_PORTB(m)   ((uint32_t)((m) & 7) << 23)
+#define C5_GUN(m)     ((uint32_t)((m) & 3) << 26)
+#define C5_PAUSE      (1u << 28)
 
 // SRAM (word addresses: next/a7800next_core.v)
 #define SRAM_ROM    0x000000u   // the cartridge's ROM, up to 2 MB
 #define SRAM_RAM    0x100000u   // its RAM, 256 KB
 #define SRAM_BIOS   0x120000u   // the BIOS, up to 32 KB
 #define SRAM_HSC    0x124000u   // the High Score Cartridge's RAM, 2 KB
+#define SRAM_SK     0x128000u   // the SaveKey's EEPROM, 32 KB
 
 static inline uint32_t millis(void) { return MS_TIMER; }
 void delay_ms(uint32_t ms);

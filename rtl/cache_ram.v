@@ -373,20 +373,21 @@ module cache_ram_dp
 		end
 	end
 
+	// NEXT7800: a port to each process (UG901's true dual port template), so
+	// Vivado makes a RAM of it; with both in one process it made flip-flops
+	// and muxes (MARIA's line RAM and the RIOT's RAM: 6,600 LUTs)
 	always @(posedge clk_i) begin
 		if (wren_a_i) begin
 			mem_q[addr_a_i] <= wdata_a_i;
-		end
-		if (wren_a_i) begin
 			q_a_out <= wdata_a_i;
 		end else begin
 			q_a_out <= mem_q[addr_a_i];
 		end
+	end
 
+	always @(posedge clk_i) begin
 		if (wren_b_i) begin
 			mem_q[addr_b_i] <= wdata_b_i;
-		end
-		if (wren_b_i) begin
 			q_b_out <= wdata_b_i;
 		end else begin
 			q_b_out <= mem_q[addr_b_i];

@@ -93,7 +93,7 @@ assign flash_d_io   = 4'bzzzz;
 wire  [7:0] misc;
 wire [15:0] video_cfg;
 wire clk_sys, clk_mem, clk_pix, clk_ph, clk_vid, clk_vid5, locked, locked_sys;
-wire sel26;
+wire sel26, vid_blank;
 // HDMI 720p (video_cfg[14]), but not in 15 kHz RGB mode (misc[1]): the menu
 // is then on the RGB picture, which runs from the 480p clock
 wire sel720 = video_cfg[14] & ~misc[1];
@@ -187,6 +187,7 @@ a7800next_core core
 	.vid_hs      (vid_hs),
 	.vid_vs      (vid_vs),
 	.sel26       (sel26),
+	.vid_blank   (vid_blank),
 	.locked_sys  (locked_sys),
 	.vid_lines   (dbg_md_lines),
 	.io_osd      (io_osd),
@@ -216,6 +217,7 @@ video_a78 video
 	.hs_in    (vid_hs),
 	.vs_in    (vid_vs),
 	.m26      (sel26),
+	.blank    (vid_blank),
 	.rgb15k   (misc[1]),
 	.pcm_l    (pcm_l),
 	.pcm_r    (pcm_r),

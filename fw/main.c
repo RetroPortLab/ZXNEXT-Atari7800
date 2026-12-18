@@ -13,7 +13,7 @@
 #include "input.h"
 #include "fatfs/ff.h"
 
-#define VERSION "NEXT7800 0.3"
+#define VERSION "NEXT7800 0.4"
 
 // Drives: 0: and 1: are the first FAT32 or exFAT partition of SD0 (the card the
 // Next boots from) and SD1; 2: and 3: are SD0's partitions 2 and 3.
@@ -32,7 +32,14 @@ static uint8_t blend = 1;        // 2600 flicker blend
 static uint8_t palette;          // 0 warm, 1 cool, 2 hot
 static uint8_t mdpad = 1;        // Mega Drive pads
 static uint8_t joyswap;          // player 1 on the right-hand port
-static uint8_t port_ctl[2];      // per port: 0 as the cartridge says, 1 joystick, 2 paddles
+static uint8_t port_ctl[2];      // per port: 0 as the cartridge says, 1 joystick, 2 paddles, 3 light gun, 4 trakball, 5 SaveKey
+static uint8_t pd_swap[2];       // per port: paddles A and B swapped
+static uint8_t gun_size;         // the light gun's crosshair: 0 small, 1 medium, 2 big, 3 none
+static uint8_t bank;             // 2600 bank switching: 0 detected, else detect2600.sv's number
+static uint8_t overscan;         // show the overscan
+static uint8_t clear_rand;       // the RAM starts random (else zero)
+static uint8_t pause_menu;       // the game stands still while the menu is open
+static uint32_t mouse_val = 128; // the mouse's paddle position and button (core_cfg5 [8:0])
 // the pad buttons' jobs, in the order B C Z Y X A Start Mode
 enum { J_NONE, J_FIRE1, J_FIRE2, J_PAUSE, J_SELECT, J_RESET, J_LDIFF, J_RDIFF, JOBS };
 static const uint8_t job_default[8] = { J_FIRE1, J_FIRE2, J_NONE, J_LDIFF, J_PAUSE, J_SELECT, J_RESET, J_RDIFF };
@@ -66,7 +73,8 @@ static int atoi_(const char *v) { int n = 0; while (*v >= '0' && *v <= '9') n = 
 static const struct { const char *key; uint8_t *v; uint8_t max; } cfg_num[] = {
 	{ "region", &region, 2 }, { "bios", &use_bios, 1 }, { "high_score", &hsc_mode, 2 }, { "flicker_blend", &blend, 1 },
 	{ "palette", &palette, 2 }, { "megadrive_pads", &mdpad, 1 }, { "swap_ports", &joyswap, 1 },
-	{ "port1", &port_ctl[0], 2 }, { "port2", &port_ctl[1], 2 },
+	{ "port1", &port_ctl[0], 5 }, { "port2", &port_ctl[1], 5 }, { "paddles1_swap", &pd_swap[0], 1 }, { "paddles2_swap", &pd_swap[1], 1 },
+	{ "gun_crosshair", &gun_size, 3 }, { "overscan", &overscan, 1 }, { "clear_random", &clear_rand, 1 }, { "pause_with_menu", &pause_menu, 1 },
 	{ "job_b", &job[0], JOBS - 1 }, { "job_c", &job[1], JOBS - 1 }, { "job_z", &job[2], JOBS - 1 }, { "job_y", &job[3], JOBS - 1 },
 	{ "job_x", &job[4], JOBS - 1 }, { "job_a", &job[5], JOBS - 1 }, { "job_start", &job[6], JOBS - 1 }, { "job_mode", &job[7], JOBS - 1 },
 	{ "left_difficulty_a", &ldiff_a, 1 }, { "right_difficulty_a", &rdiff_a, 1 }, { "black_white", &bw, 1 },
@@ -150,14 +158,14 @@ static void set_video(void)
 
 static void core_write(void)
 {
-	uint32_t c = cfg_shadow & (CC_RUN | CC_2600 | CC_BIOS | CC_HSC | CC_DL | CC_BIOSSIZE(3) | CC_SWLOAD | CC_HSCCLR);
-	c |= CC_REGION(region) | CC_PALETTE(palette) | CC_LOWPASS(lowpass) | CC_PORTA(port_ctl[0]) | CC_PORTB(port_ctl[1]);
+	uint32_t c = cfg_shadow & (CC_RUN | CC_2600 | CC_BIOS | CC_HSC | CC_DL | CC_BIOSSIZE(3) | CC_SWLOAD | CC_HSCCLR | CC_SKCLR);
+	c |= CC_REGION(region) | CC_PALETTE(palette) | CC_LOWPASS(lowpass);
 	if (blend)       c |= CC_BLEND;
 	if (tia_stereo)  c |= CC_TIASTEREO;
 	if (mdpad)       c |= CC_MDPAD;
 	if (joyswap)     c |= CC_JOYSWAP;
 	if (mono)        c |= CC_MONO;
-	if (osd_visible()) c |= CC_JOYOFF;
+	if (osd_visible() || input_pads_held()) c |= CC_JOYOFF;
 	if (ldiff_a)     c |= CC_LDIFF_A;
 	if (rdiff_a)     c |= CC_RDIFF_A;
 	if (bw)          c |= CC_BW;
@@ -165,6 +173,10 @@ static void core_write(void)
 	uint32_t m = 0;
 	for (int b = 0; b < 8; b++) m |= (uint32_t)(job[b] & 15) << (b * 4);
 	CORE_CFG2 = m;
+	CORE_CFG5 = (mouse_val & 0x1FF) | (overscan ? C5_OVERSCAN : 0) | (clear_rand ? C5_CLEARRAND : 0) |
+	            (pd_swap[0] ? C5_SWAPA : 0) | (pd_swap[1] ? C5_SWAPB : 0) | C5_BANK(bank) |
+	            C5_PORTA(port_ctl[0]) | C5_PORTB(port_ctl[1]) | C5_GUN(gun_size) |
+	            (pause_menu && osd_visible() && running ? C5_PAUSE : 0);
 }
 
 // the switches as the menu has them, into the core (it flips them itself
@@ -262,6 +274,40 @@ static void hsc_poll(int now)
 	if (now || millis() - t0 > 3000) { hsc_save(); t0 = 0; }
 }
 
+// The SaveKey's 32 KB (a controller port's EEPROM, which some 2600 and 7800
+// homebrew games save to): /a7800/savekey.sav, read at start-up, written
+// when a game has changed it (and the menu opens, or a few seconds after)
+static void sk_load(void)
+{
+	FIL fl;
+	fill_sram(SRAM_SK, 16384, 0xFFFF);              // (a new EEPROM reads FF)
+	if (f_open(&fl, "/a7800/savekey.sav", FA_READ) != FR_OK) return;
+	if (f_size(&fl) >= 32768) file_to_sram(&fl, SRAM_SK, 32768);
+	f_close(&fl);
+}
+
+static void sk_save(void)
+{
+	FIL fl; UINT n;
+	cfg_shadow |= CC_SKCLR; core_write();
+	cfg_shadow &= ~CC_SKCLR; core_write();
+	if (f_open(&fl, "/a7800/savekey.sav", FA_WRITE | FA_CREATE_ALWAYS) != FR_OK) return;
+	DL_ADDR = SRAM_SK;
+	for (uint32_t a = 0; a < 32768; a += 2048) {
+		for (int i = 0; i < 2048; i += 2) { uint16_t w = sram_word(); scratch[i] = w; scratch[i + 1] = w >> 8; }
+		f_write(&fl, scratch, 2048, &n);
+	}
+	f_close(&fl);
+}
+
+static void sk_poll(int now)
+{
+	static uint32_t t0;
+	if (!(CORE_STAT & (1u << 14))) { t0 = 0; return; }
+	if (!t0) t0 = millis() | 1;
+	if (now || millis() - t0 > 3000) { sk_save(); t0 = 0; }
+}
+
 // ------------------------------------------------------------ the cartridge
 static const char *basename_(const char *p) { const char *s = strrchr(p, '/'); return s ? s + 1 : p; }
 static int ext_is(const char *name, const char *ext) { const char *e = strrchr(name, '.'); return e && !strcasecmp(e, ext); }
@@ -308,6 +354,7 @@ static int game_start(const char *path)
 	if (!a78) f_lseek(&fl, 0);
 
 	hsc_poll(1);                                     // (the last game's scores first)
+	sk_poll(1);
 	core_stop();
 	clock_for(!a78);
 	is2600 = !a78;
@@ -453,11 +500,12 @@ static void win_start(const char *name)
 }
 
 // ------------------------------------------------------------ menu
-enum { M_MAIN, M_FILES, M_SWITCH, M_MACH, M_CTRL, M_VIDEO, M_SOUND };
-enum { MI_CART, MI_RESET, MI_SWITCH, MI_MACH, MI_CTRL, MI_VIDEO, MI_SOUND, MI_AUTO, MI_EXIT, MAIN_ITEMS };
+enum { M_MAIN, M_FILES, M_SWITCH, M_MACH, M_CTRL, M_PORTS, M_VIDEO, M_SOUND };
+enum { MI_CART, MI_RESET, MI_SWITCH, MI_MACH, MI_CTRL, MI_PORTS, MI_VIDEO, MI_SOUND, MI_AUTO, MI_EXIT, MAIN_ITEMS };
 enum { WI_LDIFF, WI_RDIFF, WI_BW, WI_BACK, SWITCH_ITEMS };
-enum { HI_REGION, HI_BIOS, HI_HSC, HI_BLEND, HI_PALETTE, HI_BACK, MACH_ITEMS };
-enum { CI_MDPAD, CI_SWAP, CI_PORT1, CI_PORT2, CI_JOB0, CI_DEFAULT = CI_JOB0 + 7, CI_BACK, CTRL_ITEMS };
+enum { HI_REGION, HI_BIOS, HI_HSC, HI_BANK, HI_BLEND, HI_PALETTE, HI_OVERSCAN, HI_CLEAR, HI_PAUSE, HI_BACK, MACH_ITEMS };
+enum { CI_MDPAD, CI_SWAP, CI_JOB0, CI_DEFAULT = CI_JOB0 + 7, CI_BACK, CTRL_ITEMS };
+enum { PI_PORT1, PI_PORT2, PI_SWAP1, PI_SWAP2, PI_GUN, PI_BACK, PORTS_ITEMS };
 enum { VI_HDMI, VI_SHAPE, VI_SHARP, VI_SCAN, VI_CBLEND, VI_576, VI_VGA, VI_BACK, VIDEO_ITEMS };
 enum { SI_STEREO, SI_TIA, SI_LOWPASS, SI_AUDIO, SI_BACK, SOUND_ITEMS };
 
@@ -496,7 +544,14 @@ static const char *const scan_names[4] = { "off", "light (25%)", "medium (50%)",
 static const char *const region_names[3] = { "automatic", "NTSC", "PAL" };
 static const char *const hsc_names[3] = { "automatic", "on", "off" };
 static const char *const pal_names[3] = { "warm", "cool", "hot" };
-static const char *const port_names[3] = { "as the game says", "joystick", "paddles" };
+static const char *const port_names[6] = { "as the game says", "joystick", "paddles", "light gun", "trakball", "SaveKey" };
+static const char *const gun_names[4] = { "small", "medium", "big", "none" };
+// the 2600 bank switching schemes, in detect2600.sv's order (0: detected,
+// or the plain 2K / 4K cartridge when detect2600 found it); DPC+, CDF and
+// BUS (ARM cartridges) are left out of the menu's list
+static const char *const bank_names[32] = { "automatic", "F8", "F6", "FE", "E0", "3F", "F4", "P2", "FA", "CV", "2K", "UA", "E7", "F0",
+	"32", "AR", "3E", "SB", "WD", "EF", "JANE", "DPC+", "CTY", "CDF", "BUS", "FA2", "0840", "FC", "DF/BF", "Multi 2K", "Multi 4K", "Multi 8K" };
+static int bank_ok(int b) { return b != 21 && b != 23 && b != 24; }
 static const char *const lp_names[3] = { "off", "light", "strong" };
 static const char *const btn_names[8] = { "B", "C", "Z", "Y", "X", "A", "Start", "Mode" };
 static const char *const job_names[JOBS] = { "none", "Fire 1", "Fire 2", "Pause / B&W", "Select", "Reset", "Left difficulty", "Right difficulty" };
@@ -531,6 +586,7 @@ static void draw_menu(void)
 			case MI_SWITCH: osd_item(l, IC_MACHINE, "Console switches", 0, sel, 0); break;
 			case MI_MACH:   osd_item(l, IC_CHIPSET, "Machine", 0, sel, 0); break;
 			case MI_CTRL:   osd_item(l, IC_JOYSTICK, "Controls", 0, sel, 0); break;
+			case MI_PORTS:  osd_item(l, IC_JOYSTICK, "Ports", 0, sel, 0); break;
 			case MI_VIDEO:  osd_item(l, IC_VIDEO, "Picture", 0, sel, 0); break;
 			case MI_SOUND:  osd_item(l, IC_AUDIO, "Sound", 0, sel, 0); break;
 			case MI_AUTO:   osd_item(l, IC_TRACK, "At start", autoload ? "the last game" : "this menu", sel, 1); break;
@@ -559,30 +615,51 @@ static void draw_menu(void)
 		osd_item(1 + HI_BIOS,    IC_KICK, "7800 BIOS", !has_bios ? "(no boot0.rom)" : use_bios ? "on" : "off (skipped)", menu_sel == HI_BIOS, has_bios);
 		if (!has_bios) osd_style(1 + HI_BIOS, ST_DIM);
 		osd_item(1 + HI_HSC,     IC_RAM, "High Score Cart", hsc_names[hsc_mode], menu_sel == HI_HSC, 1);
+		if (bank) strlcpy_(v, bank_names[bank & 31], sizeof(v));
+		else if (running && is2600) {
+			int det = (CORE_STAT >> 8) & 63;
+			snprintf_(v, sizeof(v), "auto (%s)", det == 0 ? "4K" : det < 32 ? bank_names[det] : "?");
+		}
+		else strlcpy_(v, "automatic", sizeof(v));
+		osd_item(1 + HI_BANK,    IC_CHIPSET, "2600 cartridge type", v, menu_sel == HI_BANK, 1);
 		osd_item(1 + HI_BLEND,   IC_VIDEO, "Flicker blend (2600)", blend ? "on" : "off", menu_sel == HI_BLEND, 1);
 		osd_item(1 + HI_PALETTE, IC_VIDEO, "Palette", pal_names[palette], menu_sel == HI_PALETTE, 1);
+		osd_item(1 + HI_OVERSCAN, IC_VIDEO, "Overscan (7800)", overscan ? "shown" : "hidden", menu_sel == HI_OVERSCAN, 1);
+		osd_item(1 + HI_CLEAR,   IC_RAM, "RAM at start", clear_rand ? "random" : "zero", menu_sel == HI_CLEAR, 1);
+		osd_item(1 + HI_PAUSE,   IC_MACHINE, "Pause with the menu", pause_menu ? "on" : "off", menu_sel == HI_PAUSE, 1);
 		osd_item(1 + HI_BACK,    IC_EXIT, "Back", 0, menu_sel == HI_BACK, 0);
-		osd_rule(1 + HI_HSC); osd_rule(1 + HI_PALETTE);
+		osd_rule(1 + HI_BANK); osd_rule(1 + HI_PAUSE);
 		if (status_msg[0]) draw_footer(status_msg, 1);
-		else draw_footer(menu_sel == HI_BIOS || menu_sel == HI_HSC || menu_sel == HI_REGION ? "Restarts the game" :
+		else draw_footer(menu_sel == HI_BIOS || menu_sel == HI_HSC || menu_sel == HI_REGION || menu_sel == HI_BANK || menu_sel == HI_CLEAR ? "Restarts the game" :
 		                 menu_sel == HI_BACK ? "Enter select   Esc back" : "\x1e \x1f change   Esc back", 0);
 	}
 	else if (menu_mode == M_CTRL) {
 		draw_title("Controls");
 		osd_item(1 + CI_MDPAD, IC_JOYSTICK, "Mega Drive pads", mdpad ? "on" : "off", menu_sel == CI_MDPAD, 1);
 		osd_item(1 + CI_SWAP,  IC_JOYSTICK, "Player 1", joyswap ? "right port" : "left port", menu_sel == CI_SWAP, 1);
-		osd_item(1 + CI_PORT1, IC_JOYSTICK, "Port 1", port_names[port_ctl[0]], menu_sel == CI_PORT1, 1);
-		osd_item(1 + CI_PORT2, IC_JOYSTICK, "Port 2", port_names[port_ctl[1]], menu_sel == CI_PORT2, 1);
 		for (int i = 0; i < 7; i++) {
 			int sel = menu_sel == CI_JOB0 + i;
 			osd_item(1 + CI_JOB0 + i, IC_KEYBOARD, job_names[ctrl_job[i]], (sel && learning) ? "press a button" : job_buttons(ctrl_job[i]), sel, 0);
 		}
 		osd_item(1 + CI_DEFAULT, IC_RESET, "Default buttons", 0, menu_sel == CI_DEFAULT, 0);
 		osd_item(1 + CI_BACK, IC_EXIT, "Back", 0, menu_sel == CI_BACK, 0);
-		osd_rule(1 + CI_PORT2); osd_rule(1 + CI_JOB0 + 6);
+		osd_rule(1 + CI_SWAP); osd_rule(1 + CI_JOB0 + 6);
 		draw_footer(learning ? "Press the pad button for this" :
 		            menu_sel >= CI_JOB0 && menu_sel < CI_DEFAULT ? "Enter, press a button  \x1e none" :
 		            menu_sel >= CI_DEFAULT ? "Enter select   Esc back" : "\x1e \x1f change   Esc back", 0);
+	}
+	else if (menu_mode == M_PORTS) {
+		draw_title("Ports");
+		osd_item(1 + PI_PORT1, IC_JOYSTICK, "Port 1", port_names[port_ctl[0]], menu_sel == PI_PORT1, 1);
+		osd_item(1 + PI_PORT2, IC_JOYSTICK, "Port 2", port_names[port_ctl[1]], menu_sel == PI_PORT2, 1);
+		osd_item(1 + PI_SWAP1, IC_JOYSTICK, "Port 1 paddles", pd_swap[0] ? "A, B swapped" : "A, B", menu_sel == PI_SWAP1, 1);
+		osd_item(1 + PI_SWAP2, IC_JOYSTICK, "Port 2 paddles", pd_swap[1] ? "A, B swapped" : "A, B", menu_sel == PI_SWAP2, 1);
+		osd_item(1 + PI_GUN,   IC_VIDEO, "Light gun crosshair", gun_names[gun_size & 3], menu_sel == PI_GUN, 1);
+		osd_item(1 + PI_BACK,  IC_EXIT, "Back", 0, menu_sel == PI_BACK, 0);
+		osd_rule(1 + PI_PORT2); osd_rule(1 + PI_GUN);
+		osd_print(9, " Paddles: the d-pad or the mouse", 0); osd_style(9, ST_DIM);
+		osd_print(10, " Light gun, trakball: the mouse", 0); osd_style(10, ST_DIM);
+		draw_footer(menu_sel == PI_BACK ? "Enter select   Esc back" : "\x1e \x1f change   Esc back", 0);
 	}
 	else if (menu_mode == M_VIDEO) {
 		int rgb = vga_rgb(), m720 = hdmi720 && !rgb;
@@ -641,6 +718,7 @@ static void menu_open(void)
 	osd_show(1);
 	core_write();               // (the pads held off)
 	hsc_poll(1);                // (a High Score Cartridge's new scores to the card)
+	sk_poll(1);
 	draw_menu();
 }
 
@@ -649,6 +727,7 @@ static void menu_close(void)
 	learning = 0;
 	input_pad_learn(0);
 	osd_show(0);
+	input_pads_hold();          // (the pads kept from the game until every button is up: the press that closed the menu does nothing there)
 	core_write();
 }
 
@@ -681,6 +760,7 @@ static __attribute__((noinline)) void menu_key(int k)
 			case MI_SWITCH: if (k != MK_LEFT) { menu_mode = M_SWITCH; menu_sel = 0; } break;
 			case MI_MACH:   if (k != MK_LEFT) { menu_mode = M_MACH; menu_sel = 0; } break;
 			case MI_CTRL:   if (k != MK_LEFT) { menu_mode = M_CTRL; menu_sel = 0; } break;
+			case MI_PORTS:  if (k != MK_LEFT) { menu_mode = M_PORTS; menu_sel = 0; } break;
 			case MI_VIDEO:  if (k != MK_LEFT) { menu_mode = M_VIDEO; menu_sel = 0; } break;
 			case MI_SOUND:  if (k != MK_LEFT) { menu_mode = M_SOUND; menu_sel = 0; } break;
 			case MI_AUTO:   autoload = !autoload; cfg_save(); break;
@@ -717,8 +797,15 @@ static __attribute__((noinline)) void menu_key(int k)
 			case HI_REGION:  region = step3(region, k); restart = 1; break;
 			case HI_BIOS:    if (has_bios) { use_bios = !use_bios; restart = running && !is2600; } break;
 			case HI_HSC:     hsc_mode = step3(hsc_mode, k); restart = running && !is2600; break;
+			case HI_BANK: {
+				int b = bank;
+				do b = (b + (k == MK_LEFT ? 31 : 1)) % 32; while (!bank_ok(b));
+				bank = b; restart = running && is2600; break; }
 			case HI_BLEND:   blend = !blend; break;
 			case HI_PALETTE: palette = step3(palette, k); break;
+			case HI_OVERSCAN: overscan = !overscan; break;
+			case HI_CLEAR:   clear_rand = !clear_rand; restart = running; break;
+			case HI_PAUSE:   pause_menu = !pause_menu; break;
 			case HI_BACK:    if (k == MK_ENTER) { menu_mode = M_MAIN; menu_sel = MI_MACH; } break;
 			}
 			core_write(); cfg_save();
@@ -739,8 +826,6 @@ static __attribute__((noinline)) void menu_key(int k)
 		case MK_LEFT: case MK_RIGHT: case MK_ENTER:
 			if (menu_sel == CI_MDPAD)      mdpad = !mdpad;
 			else if (menu_sel == CI_SWAP)  joyswap = !joyswap;
-			else if (menu_sel == CI_PORT1) port_ctl[0] = step3(port_ctl[0], k);
-			else if (menu_sel == CI_PORT2) port_ctl[1] = step3(port_ctl[1], k);
 			else if (menu_sel >= CI_JOB0 && menu_sel < CI_DEFAULT) {
 				int j = ctrl_job[menu_sel - CI_JOB0];
 				if (k == MK_ENTER) { learning = 1; input_pad_learn(1); }
@@ -748,6 +833,24 @@ static __attribute__((noinline)) void menu_key(int k)
 			}
 			else if (menu_sel == CI_DEFAULT) { if (k == MK_ENTER) memcpy(job, job_default, sizeof(job)); }
 			else if (k == MK_ENTER) { menu_mode = M_MAIN; menu_sel = MI_CTRL; }
+			core_write(); cfg_save();
+			break;
+		}
+	}
+	else if (menu_mode == M_PORTS) {
+		switch (k) {
+		case MK_UP:   menu_sel = (menu_sel + PORTS_ITEMS - 1) % PORTS_ITEMS; break;
+		case MK_DOWN: menu_sel = (menu_sel + 1) % PORTS_ITEMS; break;
+		case MK_ESC: case MK_BACK: menu_mode = M_MAIN; menu_sel = MI_PORTS; break;
+		case MK_LEFT: case MK_RIGHT: case MK_ENTER:
+			switch (menu_sel) {
+			case PI_PORT1: port_ctl[0] = (port_ctl[0] + (k == MK_LEFT ? 5 : 1)) % 6; break;
+			case PI_PORT2: port_ctl[1] = (port_ctl[1] + (k == MK_LEFT ? 5 : 1)) % 6; break;
+			case PI_SWAP1: pd_swap[0] = !pd_swap[0]; break;
+			case PI_SWAP2: pd_swap[1] = !pd_swap[1]; break;
+			case PI_GUN:   gun_size = (gun_size + (k == MK_LEFT ? 3 : 1)) & 3; break;
+			case PI_BACK:  if (k == MK_ENTER) { menu_mode = M_MAIN; menu_sel = MI_PORTS; } break;
+			}
 			core_write(); cfg_save();
 			break;
 		}
@@ -828,6 +931,7 @@ static __attribute__((noinline)) void menu_key(int k)
 				snprintf_(path, sizeof(path), "%s/%s", cur_dir, FNAME(menu_sel));
 				draw_footer("Loading...", 0); osd_update();
 				menu_mode = M_MAIN; menu_sel = MI_CART;
+				if (strcmp(path, game)) bank = 0;   // (a cartridge type chosen by hand is for that game)
 				if (game_start(path)) { cfg_save(); menu_close(); return; }
 			}
 			break;
@@ -909,7 +1013,7 @@ int main(void)
 	sd_mounted = card_ok[0] | card_ok[1];
 	pick_home_card();
 	POST = sd_mounted ? 0x02 : 0x42;
-	if (sd_mounted) { next_cfg_load(); cfg_load(); bios_load(); }
+	if (sd_mounted) { next_cfg_load(); cfg_load(); bios_load(); sk_load(); }
 	set_video();
 	core_write();
 
@@ -920,9 +1024,13 @@ int main(void)
 	for (;;) {
 		input_poll();
 		hsc_poll(0);
+		sk_poll(0);
+		static int held_was;
+		if (input_pads_held() != held_was) { held_was = input_pads_held(); core_write(); }
 		POST = 0x80 | ((millis() >> 9) & 0x3F);
 		uint32_t mp;
-		if (input_mouse_paddle(&mp)) CORE_CFG5 = mp;
+		if (input_mouse_paddle(&mp)) { mouse_val = mp; core_write(); }
+		if (input_mouse_packet(&mp)) CORE_CFG6 = mp;
 		if (input_take_menu_toggle()) { if (osd_visible()) menu_close(); else menu_open(); }
 		if (input_take_reset()) console_reset();
 		if (osd_visible()) {

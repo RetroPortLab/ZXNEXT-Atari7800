@@ -22,15 +22,17 @@ create_clock -period 20.000 -name clk50 [get_ports clock_50_i]
 # and the output clocks (480p, 720p) only meet through the video line
 # buffer, the audio sample and toggle synchronisers, and quasi-static
 # settings: asynchronous.
-set sys_all [get_clocks -of_objects [get_pins {clocks/mmcm_s/CLKOUT0 clocks/mmcm_s/CLKOUT1}]]
-set m78 [get_clocks -of_objects [get_pins clocks/mmcm78/CLKOUT0]]
-set m26 [get_clocks -of_objects [get_pins clocks/mmcm26/CLKOUT0]]
-set sys78 [filter $sys_all "MASTER_CLOCK == [get_property NAME $m78]"]
-set sys26 [filter $sys_all "MASTER_CLOCK == [get_property NAME $m26]"]
-set_clock_groups -physically_exclusive -group [concat $m78 $sys78] -group [concat $m26 $sys26]
+# (0.4: no Tcl concat or filter: XDC has neither, and 0.3's groups were
+# dropped, leaving false paths between them that failed.  c78 and c26 are
+# the clocks Vivado names after clocks_a78.v's nets of those names.)
+set_clock_groups -physically_exclusive \
+  -group [get_clocks -include_generated_clocks c78] \
+  -group [get_clocks -include_generated_clocks c26]
 set_clock_groups -asynchronous \
-  -group [concat $m78 $m26 $sys_all] \
+  -group [get_clocks -include_generated_clocks {c78 c26}] \
   -group [get_clocks -of_objects [get_pins {clocks/pllv/CLKOUT0 clocks/pllv/CLKOUT1 clocks/pllv/CLKOUT2 clocks/pll/CLKOUT0 clocks/pll/CLKOUT1}]]
+# the console clock's choice (clk_pix) into the BUFGMUX's select: quasi-static
+set_false_path -to [get_pins clocks/msel/S*]
 # the output runs from the 480p clocks or the 720p ones (BUFGMUX), never both
 set_clock_groups -logically_exclusive \
   -group [get_clocks -of_objects [get_pins {clocks/pllv/CLKOUT0 clocks/pllv/CLKOUT1 clocks/pllv/CLKOUT2}]] \
@@ -40,10 +42,10 @@ set_clock_groups -logically_exclusive \
 # the third clk_mem edge of a clk_sys clock (E2): half a clk_sys clock, two
 # clk_mem clocks, for the cartridge's mapper and the bus's logic to settle.
 # (The same registers take slot B's request at E0, from plain registers.)
-set slot_a [get_cells -hierarchical -filter {NAME =~ core/sram_a_reg* || NAME =~ core/sram_dout_reg* || NAME =~ core/sram_dout_en_reg* || NAME =~ core/sram_ub_n_reg* || NAME =~ core/sram_lb_n_reg* || NAME =~ core/a_hi_reg* || NAME =~ core/a_we_reg* || NAME =~ core/sa_rd_reg*}]
-set sys_clk [get_clocks -of_objects [get_pins clocks/mmcm_s/CLKOUT0]]
-set_multicycle_path -setup 2 -from $sys_clk -to $slot_a
-set_multicycle_path -hold  1 -from $sys_clk -to $slot_a
+set_multicycle_path -setup 2 -from [get_clocks -of_objects [get_pins clocks/mmcm_s/CLKOUT0]] \
+  -to [get_cells -hierarchical -filter {IS_SEQUENTIAL && (NAME =~ core/sram_a_reg* || NAME =~ core/sram_dout_reg* || NAME =~ core/sram_dout_en_reg* || NAME =~ core/sram_ub_n_reg* || NAME =~ core/sram_lb_n_reg* || NAME =~ core/a_hi_reg* || NAME =~ core/a_we_reg* || NAME =~ core/sa_rd_reg*)}]
+set_multicycle_path -hold  1 -from [get_clocks -of_objects [get_pins clocks/mmcm_s/CLKOUT0]] \
+  -to [get_cells -hierarchical -filter {IS_SEQUENTIAL && (NAME =~ core/sram_a_reg* || NAME =~ core/sram_dout_reg* || NAME =~ core/sram_dout_en_reg* || NAME =~ core/sram_ub_n_reg* || NAME =~ core/sram_lb_n_reg* || NAME =~ core/a_hi_reg* || NAME =~ core/a_we_reg* || NAME =~ core/sa_rd_reg*)}]
 
 # asynchronous inputs and slow outputs
 set_false_path -from [get_ports {btn_* joyp* keyb_col_i* ps2_* sd_miso_i flash_d_io*}]

@@ -47,7 +47,7 @@ foreach f {minnie_poly minnie_wave minnie_regs minnie_datapath minnie_seq minnie
 lappend sv $rtl/SN76489/sn76489.sv
 foreach f {DMA maria control video_sync line_ram} { lappend sv $rtl/Maria/$f.sv }
 foreach f {jt51_acc jt51_eg jt51_exp2lin jt51_exprom jt51_kon jt51_lfo jt51_lin2exp jt51_mmr jt51_mod jt51_noise_lfsr jt51_noise jt51_op jt51_pg jt51_phinc_rom jt51_phrom jt51_pm jt51_reg jt51_sh jt51_timers jt51_csr_ch jt51_csr_op jt51} { lappend sv $rtl/jt51/$f.v }
-foreach f {bram.v cache_ram.v ps2_to_pokey.v souper.v TIA.sv cart.sv banks2600.sv cart2600.sv video_mux.sv RIOT/M6532.sv paddles.sv mapper_fa2.sv top.sv} { lappend sv $rtl/$f }
+foreach f {bram.v cache_ram.v ps2_to_pokey.v souper.v TIA.sv cart.sv banks2600.sv cart2600.sv video_mux.sv RIOT/M6532.sv paddles.sv mapper_fa2.sv lightgun.sv EEPROM_24LC256.sv top.sv} { lappend sv $rtl/$f }
 read_verilog -sv $sv
 # the ROMs and palettes the core reads with $readmemh, by these names
 # (relative to where synthesis runs)
