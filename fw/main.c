@@ -13,7 +13,7 @@
 #include "input.h"
 #include "fatfs/ff.h"
 
-#define VERSION "NEXT7800 0.19"
+#define VERSION "NEXT7800 0.20"
 
 // Drives: 0: and 1: are the first FAT32 or exFAT partition of SD0 (the card the
 // Next boots from) and SD1; 2: and 3: are SD0's partitions 2 and 3.
@@ -56,8 +56,9 @@ static uint8_t hdr_irq;          // the v4 header's interrupts: [0] POKEY 1, [1]
 static uint32_t mouse_val = 128; // the mouse's paddle position and button (core_cfg5 [8:0])
 // the pad buttons' jobs, in the order B C Z Y X A Start Mode
 enum { J_NONE, J_FIRE1, J_FIRE2, J_PAUSE, J_SELECT, J_RESET, J_LDIFF, J_RDIFF, JOBS };
-static const uint8_t job_default[8] = { J_FIRE1, J_FIRE2, J_NONE, J_LDIFF, J_PAUSE, J_SELECT, J_RESET, J_RDIFF };
-static uint8_t job[8] = { J_FIRE1, J_FIRE2, J_NONE, J_LDIFF, J_PAUSE, J_SELECT, J_RESET, J_RDIFF };
+// (0.20: Tyke's layout) B fire 2, C reset, Y left difficulty, A fire 1, Start pause, Mode select
+static const uint8_t job_default[8] = { J_FIRE2, J_RESET, J_NONE, J_LDIFF, J_NONE, J_FIRE1, J_PAUSE, J_SELECT };
+static uint8_t job[8] = { J_FIRE2, J_RESET, J_NONE, J_LDIFF, J_NONE, J_FIRE1, J_PAUSE, J_SELECT };
 static uint8_t ldiff_a, rdiff_a, bw;   // the console's switches (difficulty A = "pro"; 2600 black & white)
 static uint8_t hdmi720 = 1;      // a new install starts at 720p
 static uint8_t aspect43 = 1;     // 720p: 4:3 (896 wide) or 1024
