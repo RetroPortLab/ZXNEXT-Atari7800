@@ -65,6 +65,7 @@ module Atari7800 #(
 	output       [17:0] cartram_addr,
 	output              cartram_wr,
 	output              cartram_rd,
+	output              cartram_rd_lvl,  // NEXT7800 0.21: the RAM read as long as the bus is on it (not only on mclk1)
 	output       [7:0]  cartram_wrdata,
 	input        [7:0]  cartram_data,
 	input  logic        clk_arm,
@@ -694,6 +695,7 @@ module Atari7800 #(
 		(tia_en ? cartram_wr26 : (cartram_wr78 & mclk1));
 	assign cartram_rd = mapper_init_busy ? cartram_rd26 :
 		(tia_en ? cartram_rd26 : (cartram_rd78 & mclk1));
+	assign cartram_rd_lvl = mapper_init_busy ? cartram_rd26 : (tia_en ? cartram_rd26 : cartram_rd78);
 	assign cartram_addr = mapper_init_busy ? cartram_addr26 :
 		(tia_en ? cartram_addr26 : cartram_addr78);
 	assign cartram_wrdata = mapper_init_busy ? cartram_wrdata26 :

@@ -32,11 +32,11 @@ Default buttons:
 |---|---|
 | A | Fire 1 (right button on a 7800 Pro-Line) |
 | B | Fire 2 (left button) |
-| C | Reset (starts most games) |
+| Z | Reset (starts most games) |
 | Start | Pause (7800), or colour / black & white (2600) |
 | Mode | Select |
 | Y | Left difficulty |
-| X, Z | nothing (give them an action on the Controls page) |
+| C, X | nothing (give them an action on the Controls page) |
 
 To give an action a different button, open **Controls**, choose the action, press Enter, then press the pad button you want. **Default buttons** puts them all back.
 

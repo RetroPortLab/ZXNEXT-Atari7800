@@ -4,11 +4,11 @@ rem NEXT7800 (KS3): builds the core in a fresh Vivado, then copies the
 rem bitstream to any Next SD card it finds (TBBLUE.FW or \machines), into
 rem \machines\a7800 (made if missing, with its core.cfg and core.nxi), and
 rem makes \a7800 for the games (and the BIOS, boot0.rom, if you have one).
-rem This file is named for the version (build_all_0.20.bat now) and is renamed
+rem This file is named for the version (build_all_0.21.bat now) and is renamed
 rem with every one.
 rem It also makes a release named after the version in fw\main.c:
-rem release\ZXNEXT-Atari7800 v0.20\ (the files as they go on the SD card) and
-rem release\ZXNEXT-Atari7800 v0.20.zip.
+rem release\ZXNEXT-Atari7800 v0.21\ (the files as they go on the SD card) and
+rem release\ZXNEXT-Atari7800 v0.21.zip.
 rem Vivado's output goes to vivado\build\vivado.log too.
 rem If the build fails, vivado\build\utilization_synth_hier.rpt says how
 rem big each part came out (it is written before placing).
@@ -28,11 +28,11 @@ if not defined VIV (
 )
 echo Vivado: !VIV!
 
-rem ---- the release name: VERSION in fw\main.c ("NEXT7800 0.20" -> ZXNEXT-Atari7800 v0.20)
+rem ---- the release name: VERSION in fw\main.c ("NEXT7800 0.21" -> ZXNEXT-Atari7800 v0.21)
 set REL=
 for /f tokens^=2^ delims^=^" %%V in ('findstr /c:"#define VERSION " "..\fw\main.c"') do set "REL=%%V"
 if not defined REL set "REL=NEXT7800 0.0"
-rem ("NEXT7800 0.20" -> ZXNEXT-Atari7800 v0.20: every release zip is ZXNEXT-<Machine> v<version>.zip)
+rem ("NEXT7800 0.21" -> ZXNEXT-Atari7800 v0.21: every release zip is ZXNEXT-<Machine> v<version>.zip)
 for /f "tokens=2" %%A in ("!REL!") do set "VER=%%A"
 set "REL=ZXNEXT-Atari7800 v!VER!"
 echo Release: !REL!

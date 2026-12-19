@@ -355,6 +355,11 @@ wire [7:0] pb_r0 = pad_btn(joy_r, md_en ? ext_r : 6'd0);
 wire       st_l, st_r;
 start_gate sg_l (.clk(clk_sys), .start(pb_l0[6]), .z(pb_l0[2]), .out(st_l));
 start_gate sg_r (.clk(clk_sys), .start(pb_r0[6]), .z(pb_r0[2]), .out(st_r));
+// (0.21) Z the same way, Start in its place: Z (reset by default) pressed on
+// its way to Start + Z doesn't reset the game
+wire       zt_l, zt_r;
+start_gate zg_l (.clk(clk_sys), .start(pb_l0[2]), .z(pb_l0[6]), .out(zt_l));
+start_gate zg_r (.clk(clk_sys), .start(pb_r0[2]), .z(pb_r0[6]), .out(zt_r));
 wire [7:0] pb_l = {pb_l0[7], pb_l0[6], pb_l0[5:0]};
 wire [7:0] pb_r = {pb_r0[7], pb_r0[6], pb_r0[5:0]};
 reg  chord_l = 0, chord_r = 0;
@@ -363,8 +368,8 @@ always @(posedge clk_sys) begin
 	if (pb_r[6] & pb_r[2]) chord_r <= 1; else if (~|pb_r && ~|joy_r[3:0]) chord_r <= 0;
 end
 // (the pad's ext bits with Start as start_gate lets it through: e[4])
-wire  [5:0] ext_lg = md_en ? {ext_l[5], st_l, ext_l[3:0]} : 6'd0;
-wire  [5:0] ext_rg = md_en ? {ext_r[5], st_r, ext_r[3:0]} : 6'd0;
+wire  [5:0] ext_lg = md_en ? {ext_l[5], st_l, ext_l[3:1], zt_l} : 6'd0;
+wire  [5:0] ext_rg = md_en ? {ext_r[5], st_r, ext_r[3:1], zt_r} : 6'd0;
 wire [11:0] pj_l = (chord_l | (pb_l[6] & pb_l[2])) ? 12'd0 : pad_joy(joy_l, ext_lg, cfg2);
 wire [11:0] pj_r = (chord_r | (pb_r[6] & pb_r[2])) ? 12'd0 : pad_joy(joy_r, ext_rg, cfg2);
 wire [11:0] joy0 = pads_off ? 12'd0 : (joyswap ? pj_r : pj_l) | kjoy;   // player 1
@@ -453,14 +458,13 @@ wire  [7:0] cart_din;
 wire        cart_read;
 wire [24:0] cart_addr;
 wire [17:0] cartram_addr;
-wire        cartram_wr, cartram_rd;
+wire        cartram_wr, cartram_rd, cartram_rd_lvl;
 wire  [7:0] cartram_wrdata;
 wire        hsc_ram_cs;
 wire        bios_sel;
 wire        PAread;
 wire  [3:0] i_read;
 wire  [7:0] qa;                         // the SRAM's byte for the bus (below)
-wire  [7:0] qram;                       // the cartridge RAM's last byte read (below)
 wire  [5:0] force_bs;
 wire  [2:0] mapper_revision;
 wire        sc;
@@ -524,8 +528,9 @@ Atari7800 main
 	.cartram_addr   (cartram_addr),
 	.cartram_wr     (cartram_wr),
 	.cartram_rd     (cartram_rd),
+	.cartram_rd_lvl (cartram_rd_lvl),
 	.cartram_wrdata (cartram_wrdata),
-	.cartram_data   (qram),       // (0.18: held from the last RAM read, below)
+	.cartram_data   (qa),         // (0.21: slot A reads the RAM as long as the bus is on it, as it does the ROM)
 	.clk_arm        (1'b0),
 	.mapper_load_start(1'b0),
 	.mapper_load_addr (25'd0),
@@ -857,11 +862,10 @@ localparam [20:0] W_SK   = 21'h128000;   //                 0x250000
 wire [14:0] bios_mask = bios_size == 2'd0 ? 15'h0FFF : bios_size == 2'd1 ? 15'h3FFF : 15'h7FFF;
 wire [14:0] bios_off  = bios_addr[14:0] & bios_mask;
 reg  [21:0] a_byte;
-reg         a_wr, a_isram;
+reg         a_wr;
 reg   [7:0] a_wd;
 always @* begin
 	a_wr = 1'b0;
-	a_isram = 1'b0;
 	a_wd = cartram_wrdata;
 	if (bios_sel && use_bios)
 		a_byte = {W_BIOS, 1'b0} + {7'd0, bios_off};
@@ -870,10 +874,9 @@ always @* begin
 		a_wr   = ~RW;
 		a_wd   = din;
 	end
-	else if (cartram_rd | cartram_wr) begin
+	else if (cartram_rd_lvl | cartram_wr) begin
 		a_byte = {W_RAM, 1'b0} + {4'd0, cartram_addr};
 		a_wr   = cartram_wr;
-		a_isram = 1'b1;
 	end
 	else
 		a_byte = {1'b0, cart_addr[20:0]};
@@ -947,14 +950,9 @@ end
 wire [1:0] e = ph + 1'd1;                 // the step this edge begins (0: clk_sys's edge)
 
 reg        a_hi = 0, a_hi_q = 0, a_we = 0;
-// (0.18) the cartridge RAM's read strobe (top.sv: cartram_rd78 & mclk1) is
-// up every other clk_sys clock only, and slot A reads the ROM in between, so
-// qa changed back to a ROM byte before the CPU or MARIA took the RAM's: a
-// game's own RAM read wrong (Cold Copy's graphics, built in its RAM at
-// $4000, never showed).  The RAM's byte is now held in ram_m from a RAM
-// read until the next one, as MiSTer's memory controller holds it.
-reg        a_ram = 0;
-reg  [7:0] ram_m = 0;
+// (0.18 held the RAM's byte from its read strobe, which is up on every other
+// clk_sys clock only; 0.21 reads the RAM in every clock the bus is on it
+// (top.sv's cartram_rd_lvl), so its byte comes as the ROM's does, in qa)
 reg        sb_we = 0, sb_rd = 0, sa_rd = 0;
 (* IOB = "TRUE" *) reg [15:0] din_r = 0;
 reg [15:0] a_qm = 0, b_qm = 0;
@@ -974,7 +972,6 @@ always @(posedge clk_mem) begin
 		end
 		2'd1: begin
 			if (sa_rd) begin a_qm <= din_r; a_hi_q <= a_hi; end
-			if (sa_rd && a_ram) ram_m <= a_hi ? din_r[15:8] : din_r[7:0];
 			sa_rd <= 0;
 		end
 		2'd2: begin
@@ -984,7 +981,6 @@ always @(posedge clk_mem) begin
 			a_hi      <= a_byte[0];
 			a_we      <= a_wr;
 			sa_rd     <= ~a_wr;
-			a_ram     <= a_isram & ~a_wr;
 			sram_ub_n <= a_wr & ~a_byte[0];
 			sram_lb_n <= a_wr &  a_byte[0];
 			sram_dout <= {a_wd, a_wd};
@@ -1010,10 +1006,9 @@ end
 
 // into clk_sys: slot A's byte (a_qm, from E1) at the next edge: two edges
 // after the address; slot B's word (b_qm, from E3) at the next edge
-reg [7:0] qa_r = 0, qram_r = 0;
-always @(posedge clk_sys) begin qa_r <= a_hi_q ? a_qm[15:8] : a_qm[7:0]; qram_r <= ram_m; end
-assign qa   = qa_r;
-assign qram = qram_r;
+reg [7:0] qa_r = 0;
+always @(posedge clk_sys) qa_r <= a_hi_q ? a_qm[15:8] : a_qm[7:0];
+assign qa  = qa_r;
 assign b_q = b_qm;
 
 endmodule

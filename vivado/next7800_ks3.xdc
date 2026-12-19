@@ -43,9 +43,9 @@ set_clock_groups -logically_exclusive \
 # clk_mem clocks, for the cartridge's mapper and the bus's logic to settle.
 # (The same registers take slot B's request at E0, from plain registers.)
 set_multicycle_path -setup 2 -from [get_clocks -of_objects [get_pins clocks/mmcm_s/CLKOUT0]] \
-  -to [get_cells -hierarchical -filter {IS_SEQUENTIAL && (NAME =~ core/sram_a_reg* || NAME =~ core/sram_dout_reg* || NAME =~ core/sram_dout_en_reg* || NAME =~ core/sram_ub_n_reg* || NAME =~ core/sram_lb_n_reg* || NAME =~ core/a_hi_reg* || NAME =~ core/a_we_reg* || NAME =~ core/sa_rd_reg* || NAME =~ core/a_ram_reg*)}]
+  -to [get_cells -hierarchical -filter {IS_SEQUENTIAL && (NAME =~ core/sram_a_reg* || NAME =~ core/sram_dout_reg* || NAME =~ core/sram_dout_en_reg* || NAME =~ core/sram_ub_n_reg* || NAME =~ core/sram_lb_n_reg* || NAME =~ core/a_hi_reg* || NAME =~ core/a_we_reg* || NAME =~ core/sa_rd_reg*)}]
 set_multicycle_path -hold  1 -from [get_clocks -of_objects [get_pins clocks/mmcm_s/CLKOUT0]] \
-  -to [get_cells -hierarchical -filter {IS_SEQUENTIAL && (NAME =~ core/sram_a_reg* || NAME =~ core/sram_dout_reg* || NAME =~ core/sram_dout_en_reg* || NAME =~ core/sram_ub_n_reg* || NAME =~ core/sram_lb_n_reg* || NAME =~ core/a_hi_reg* || NAME =~ core/a_we_reg* || NAME =~ core/sa_rd_reg* || NAME =~ core/a_ram_reg*)}]
+  -to [get_cells -hierarchical -filter {IS_SEQUENTIAL && (NAME =~ core/sram_a_reg* || NAME =~ core/sram_dout_reg* || NAME =~ core/sram_dout_en_reg* || NAME =~ core/sram_ub_n_reg* || NAME =~ core/sram_lb_n_reg* || NAME =~ core/a_hi_reg* || NAME =~ core/a_we_reg* || NAME =~ core/sa_rd_reg*)}]
 
 # asynchronous inputs and slow outputs
 set_false_path -from [get_ports {btn_* joyp* keyb_col_i* ps2_* sd_miso_i flash_d_io*}]
