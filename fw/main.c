@@ -13,7 +13,7 @@
 #include "input.h"
 #include "fatfs/ff.h"
 
-#define VERSION "NEXT7800 0.18"
+#define VERSION "NEXT7800 0.19"
 
 // Drives: 0: and 1: are the first FAT32 or exFAT partition of SD0 (the card the
 // Next boots from) and SD1; 2: and 3: are SD0's partitions 2 and 3.
@@ -407,10 +407,10 @@ static int game_start(const char *path)
 	if (a78) {
 		uint32_t flags = ((uint32_t)h[53] << 8) | h[54];
 		uint32_t mapper = h[0] >= 4 ? h[64] : 0;    // (a v4 header's mapper byte)
-		// (0.16) Impossible Mission's cartridge has 8 KB of RAM, mirrored in
-		// $4000-$7FFF (the header's bit 7); older headers say 16 KB (bit 2),
-		// and the game stops after its title screen
-		if (!memcmp(h + 17, "Impossible Mission", 18) && (flags & 0x04) && !(flags & 0x80)) flags = (flags & ~0x04u) | 0x80;
+		// (0.19: 0.16 gave Impossible Mission the mirrored RAM of header bit 7
+		// whatever its header said; its hang after the title was 0.18's RAM
+		// read bug, and with that fixed the mirror corrupted its screen.  The
+		// header is followed again.)
 		if (h[0] >= 4 && (h[67] & 15)) {             // a v4 header's sound chips, over the v3 bits
 			static const uint16_t pk[8] = { 0, 0x400, 0x40, 0x440, 0x8000, 0x0001, 0, 0 };
 			flags = (flags & ~(0x0001u | 0x0040u | 0x0400u | 0x8000u | 0x0800u)) | pk[h[67] & 7] | ((h[67] & 8) ? 0x800u : 0);
